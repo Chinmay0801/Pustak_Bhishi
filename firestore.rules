@@ -30,14 +30,36 @@ service cloud.firestore {
       return !exists(marker) && existsAfter(marker);
     }
 
-    function policyFine() {
+    function policy(field, fallback) {
       let path = /databases/$(database)/documents/settings/global;
-      return exists(path) ? get(path).data.get('fineAmount', 20) : 20;
+      return exists(path) ? get(path).data.get(field, fallback) : fallback;
+    }
+
+    // Midnight (India time, UTC+5:30) that ends the day containing t. Keep in
+    // step with dayEnd() in src/lib/loanPolicy.js.
+    function dayEnd(t) {
+      return (t + duration.value(330, 'm')).date() + duration.value(1, 'd') - duration.value(330, 'm');
+    }
+
+    function bookPath(id) {
+      return /databases/$(database)/documents/books/$(id);
+    }
+
+    function txnPath(id) {
+      return /databases/$(database)/documents/transactions/$(id);
     }
 
     // ---------------- users ----------------
     match /users/{uid} {
-      allow read: if signedIn();
+      // Profiles hold emails and phone numbers: own profile only, admins all.
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Until the bootstrap marker exists, signup may ask "is there any admin
+      // yet?" (canBootstrapAdmin), one document at most.
+      allow list: if isAdmin()
+        || (signedIn()
+            && !exists(/databases/$(database)/documents/settings/bootstrap)
+            && resource.data.isAdmin == true
+            && request.query.limit <= 1);
 
       allow create: if request.auth.uid == uid
         && (request.resource.data.get('isAdmin', false) == false || bootstrapping());
@@ -69,36 +91,66 @@ service cloud.firestore {
       return ['status', 'borrowedBy', 'borrowedByName', 'borrowedAt', 'dueDate', 'currentTransactionId'];
     }
 
-    function isBorrowByMember() {
+    // The same write must create the matching open loan, due within the policy.
+    function isBorrowByMember(bookId) {
+      let book = request.resource.data;
+      let txn = getAfter(txnPath(book.currentTransactionId)).data;
       return resource.data.get('status', 'available') == 'available'
-        && request.resource.data.status == 'borrowed'
-        && request.resource.data.borrowedBy == request.auth.uid
-        && changedKeys().hasOnly(loanFields());
+        && book.status == 'borrowed'
+        && book.borrowedBy == request.auth.uid
+        && changedKeys().hasOnly(loanFields())
+        && txn.bookId == bookId
+        && txn.userId == request.auth.uid
+        && txn.isReturned == false
+        && txn.dueDate == book.dueDate
+        && book.dueDate <= dayEnd(request.time + duration.value(int(policy('loanDays', 90)), 'd'));
+    }
+
+    // The same write must close the loan.
+    // shortcut: loans from before currentTransactionId existed skip that check;
+    // drop the null case once none of them are still open.
+    function closesLoan() {
+      let txnId = resource.data.get('currentTransactionId', null);
+      return txnId == null || getAfter(txnPath(txnId)).data.isReturned == true;
     }
 
     function isReturnByBorrower() {
       return resource.data.get('borrowedBy', null) == request.auth.uid
         && request.resource.data.status == 'available'
         && request.resource.data.borrowedBy == null
-        && changedKeys().hasOnly(loanFields());
+        && changedKeys().hasOnly(loanFields())
+        && closesLoan();
     }
 
     match /books/{bookId} {
       allow read: if signedIn();
       allow create, delete: if isAdmin();
-      allow update: if isAdmin() || (signedIn() && (isBorrowByMember() || isReturnByBorrower()));
+      allow update: if isAdmin() || (signedIn() && (isBorrowByMember(bookId) || isReturnByBorrower()));
     }
 
     // ---------------- transactions ----------------
     function memberReturnIsHonest() {
-      let overdue = request.time > resource.data.dueDate;
+      let overdue = request.time >= dayEnd(resource.data.dueDate);
       let fine = request.resource.data.fineAmount;
       return changedKeys().hasOnly(['isReturned', 'returnedAt', 'fineAmount', 'finePaid'])
         && request.resource.data.isReturned == true
         && request.resource.data.returnedAt == request.time
-        && (overdue
-              ? fine == policyFine() && request.resource.data.finePaid == false
-              : fine == 0 && request.resource.data.finePaid == true);
+        && fine == (overdue ? policy('fineAmount', 20) : 0)
+        && request.resource.data.finePaid == (fine == 0);
+    }
+
+    // A member can't close the loan and keep the book marked as theirs. (The
+    // book may have been deleted while on loan.)
+    function releasesBook() {
+      let path = bookPath(resource.data.bookId);
+      return !existsAfter(path) || getAfter(path).data.get('borrowedBy', null) != request.auth.uid;
+    }
+
+    function isCurrentLoanOfBook(txnId) {
+      let book = getAfter(bookPath(request.resource.data.bookId)).data;
+      return book.borrowedBy == request.auth.uid
+        && book.currentTransactionId == txnId
+        && book.dueDate == request.resource.data.dueDate;
     }
 
     match /transactions/{txnId} {
@@ -107,26 +159,37 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.isReturned == false
-        && getAfter(/databases/$(database)/documents/books/$(request.resource.data.bookId)).data.borrowedBy == request.auth.uid;
+        && isCurrentLoanOfBook(txnId);
 
       allow update: if isAdmin()
         || (signedIn()
             && resource.data.userId == request.auth.uid
             && resource.data.isReturned == false
-            && memberReturnIsHonest());
+            && memberReturnIsHonest()
+            && releasesBook());
 
       allow delete: if isAdmin();
     }
 
     // ---------------- pendingInvites ----------------
     match /pendingInvites/{inviteId} {
-      // New signups must see the list to pick their name.
+      // New signups must see the list to pick their name, so it holds names
+      // only. Phone numbers go in inviteContacts.
       allow read: if signedIn();
-      allow create, update: if isAdmin();
+      allow create, update: if isAdmin() && !('phone' in request.resource.data);
       // Admins, or a member claiming it in the same transaction that links it
       // to their profile.
       allow delete: if isAdmin()
-        || (signedIn() && getAfter(userPath(request.auth.uid)).data.get('claimedInviteId', '') == inviteId);
+        || claimsInvite(inviteId);
+    }
+
+    match /inviteContacts/{inviteId} {
+      allow read, create, update: if isAdmin();
+      allow delete: if isAdmin() || claimsInvite(inviteId);
+    }
+
+    function claimsInvite(inviteId) {
+      return signedIn() && getAfter(userPath(request.auth.uid)).data.get('claimedInviteId', '') == inviteId;
     }
   }
 }

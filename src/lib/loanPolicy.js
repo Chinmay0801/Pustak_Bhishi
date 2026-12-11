@@ -19,12 +19,31 @@ export function normalizePolicy(settings) {
   };
 }
 
+// Last millisecond of the India calendar day containing `date`. The library runs
+// on India time; firestore.rules (dayEnd) uses the same fixed offset.
+const IST_MS = 5.5 * 60 * 60 * 1000;
+export function dayEnd(date) {
+  return new Date((Math.floor((date.getTime() + IST_MS) / DAY_MS) + 1) * DAY_MS - IST_MS - 1);
+}
+
+// Today's India date as yyyy-mm-dd, for date inputs.
+export function todayIST(now = new Date()) {
+  return new Date(now.getTime() + IST_MS).toISOString().split('T')[0];
+}
+
 export function computeDueDate(borrowDate, policy = DEFAULT_LOAN_POLICY) {
-  return new Date(borrowDate.getTime() + policy.loanDays * DAY_MS);
+  return dayEnd(new Date(borrowDate.getTime() + policy.loanDays * DAY_MS));
+}
+
+// Returned by the end of the due day? (For returned loans.)
+export function returnedOnTime(txn) {
+  const returned = toDate(txn.returnedAt);
+  const due = toDate(txn.dueDate);
+  return !!returned && !!due && returned <= dayEnd(due);
 }
 
 // Loan status for a transaction (or a borrowed book doc) at `now`.
-// Active loans: overdue once past dueDate, fine = policy.fineAmount (flat).
+// Active loans: overdue once the due day is over, fine = policy.fineAmount (flat).
 // Returned loans: owe whatever fine was recorded at return time and not yet paid.
 export function computeLoanStatus(txn, policy = DEFAULT_LOAN_POLICY, now = new Date()) {
   if (txn.isReturned) {
@@ -37,13 +56,14 @@ export function computeLoanStatus(txn, policy = DEFAULT_LOAN_POLICY, now = new D
     return { daysBorrowed: 0, daysLeft: policy.loanDays, daysOverdue: 0, isOverdue: false, fineDue: 0 };
   }
 
-  const due = toDate(txn.dueDate) ?? computeDueDate(borrowed, policy);
+  // dayEnd again: loans saved before this rule have a dueDate of 5:30 am.
+  const due = dayEnd(toDate(txn.dueDate) ?? computeDueDate(borrowed, policy));
   const daysBorrowed = Math.floor((now - borrowed) / DAY_MS);
   const isOverdue = now > due;
   return {
     daysBorrowed,
-    daysLeft: isOverdue ? 0 : Math.ceil((due - now) / DAY_MS),
-    daysOverdue: isOverdue ? Math.floor((now - due) / DAY_MS) : 0,
+    daysLeft: isOverdue ? 0 : Math.floor((due - now) / DAY_MS),
+    daysOverdue: isOverdue ? Math.ceil((now - due) / DAY_MS) : 0,
     isOverdue,
     fineDue: isOverdue ? policy.fineAmount : 0,
   };

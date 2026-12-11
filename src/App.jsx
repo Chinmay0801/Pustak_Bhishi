@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import Navbar from './components/Navbar';
+import { Spinner } from './components/ui';
 
 // Route-level code splitting: each page (and heavy deps like xlsx) loads on demand.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -11,14 +13,6 @@ const MyBooks = lazy(() => import('./pages/MyBooks'));
 const Settings = lazy(() => import('./pages/Settings'));
 const SetupProfile = lazy(() => import('./pages/SetupProfile'));
 const Transactions = lazy(() => import('./pages/Transactions'));
-
-function PageLoader() {
-  return (
-    <div className="flex justify-center py-24">
-      <div className="w-8 h-8 rounded-full animate-spin border-2 border-[var(--border-strong)] border-t-indigo-500" />
-    </div>
-  );
-}
 
 // Protected Route Component
 function PrivateRoute({ children, requireAdmin }) {
@@ -42,11 +36,14 @@ function PrivateRoute({ children, requireAdmin }) {
 }
 
 function App() {
+  const { currentUser } = useAuth();
+
   return (
-    <div className="min-h-screen bg-[var(--bg-app)] flex flex-col items-center">
+    <ToastProvider>
+    <div className="min-h-screen flex flex-col">
       <Navbar />
-      <main className="w-full md:max-w-none max-w-md pb-20 md:pb-6">
-        <Suspense fallback={<PageLoader />}>
+      <main className={`flex-1 flex flex-col ${currentUser ? 'pb-16 md:pb-0' : ''}`}>
+        <Suspense fallback={<Spinner />}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route 
@@ -101,6 +98,7 @@ function App() {
         </Suspense>
       </main>
     </div>
+    </ToastProvider>
   );
 }
 

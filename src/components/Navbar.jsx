@@ -1,22 +1,25 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeftRight, BookOpen, House, Library, LogOut, Moon, Settings, Sun, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { BTN_ICON } from './styles';
 
-function ThemeToggle({ className = '' }) {
-  const { isDark, toggleTheme } = useTheme();
+export function Wordmark() {
   return (
-    <button
-      onClick={toggleTheme}
-      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className={`w-9 h-9 flex items-center justify-center rounded-full border border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors ${className}`}
-    >
-      {isDark ? '☀️' : '🌙'}
-    </button>
+    <span className="inline-flex items-center gap-2 text-lg leading-none font-semibold text-ink">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="w-6 h-6 fill-accent-ink">
+        <rect x="3" y="4" width="5" height="16" rx="1" />
+        <rect x="9.5" y="7" width="4" height="13" rx="1" />
+        <rect x="15" y="4.5" width="5" height="16" rx="1" transform="rotate(-9 17.5 12.5)" />
+      </svg>
+      Pustak Bhishi
+    </span>
   );
 }
 
 export default function Navbar() {
   const { currentUser, userProfile, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -31,116 +34,60 @@ export default function Navbar() {
     }
   }
 
-  const isActive = (path) => location.pathname === path;
-  const activeClass = 'text-[#4ade80]';
-  const inactiveClass = 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]';
-
-  const isMarathi = userProfile?.language === 'marathi';
-  const t = {
-    home:         isMarathi ? 'मुख्य पृष्ठ' : 'Home',
-    dashboard:    isMarathi ? 'डॅशबोर्ड' : 'Dashboard',
-    books:        isMarathi ? 'पुस्तके' : 'Catalog',
-    mobileBooks:  isMarathi ? 'पुस्तके' : 'Books',
-    myBooks:      isMarathi ? 'माझी पुस्तके' : 'My Books',
-    transactions: isMarathi ? 'व्यवहार' : 'Transactions',
-    settings:     isMarathi ? 'सेटिंग्ज' : 'Settings',
-    profile:      isMarathi ? 'माझे खाते' : 'Profile',
-    myProfile:    isMarathi ? 'माझे खाते' : 'My Profile',
-    logout:       isMarathi ? 'बाहेर पडा' : 'Logout',
-  };
-
   const isAdmin = userProfile?.isAdmin;
+  const isMarathi = userProfile?.language === 'marathi';
+  const links = [
+    { to: '/', icon: House, label: isMarathi ? 'मुख्य पृष्ठ' : 'Home' },
+    { to: '/books', icon: Library, label: isMarathi ? 'पुस्तके' : 'Catalog' },
+    isAdmin
+      ? { to: '/transactions', icon: ArrowLeftRight, label: isMarathi ? 'व्यवहार' : 'Transactions' }
+      : { to: '/my-books', icon: BookOpen, label: isMarathi ? 'माझी पुस्तके' : 'My books' },
+    isAdmin
+      ? { to: '/settings', icon: Settings, label: isMarathi ? 'सेटिंग्ज' : 'Settings' }
+      : { to: '/settings', icon: UserRound, label: isMarathi ? 'माझे खाते' : 'My profile' },
+  ];
+  const current = (to) => (location.pathname === to ? 'page' : undefined);
+  const logoutLabel = isMarathi ? 'बाहेर पडा' : 'Log out';
+  const themeLabel = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
   return (
     <>
-      {/* ─── MOBILE BOTTOM NAV ─── */}
-      <nav className="md:hidden fixed bottom-0 w-full bg-[var(--bg-surface)] border-t border-[var(--border)] z-50 pb-safe">
-        <div className={`flex justify-around items-center h-16 max-w-md mx-auto`}>
-
-          {/* Home */}
-          <Link to="/" className={`flex flex-col items-center justify-center flex-1 h-full space-y-1 ${isActive('/') ? activeClass : inactiveClass}`}>
-            <span className="text-xl">🏠</span>
-            <span className="text-[10px] font-medium">{t.home}</span>
-          </Link>
-
-          {/* Catalog */}
-          <Link to="/books" className={`flex flex-col items-center justify-center flex-1 h-full space-y-1 ${isActive('/books') ? activeClass : inactiveClass}`}>
-            <span className="text-xl">📚</span>
-            <span className="text-[10px] font-medium">{t.mobileBooks}</span>
-          </Link>
-
-          {/* My Books (members) OR Transactions (admin) */}
-          {isAdmin ? (
-            <Link to="/transactions" className={`flex flex-col items-center justify-center flex-1 h-full space-y-1 ${isActive('/transactions') ? activeClass : inactiveClass}`}>
-              <span className="text-xl">📋</span>
-              <span className="text-[10px] font-medium">{t.transactions}</span>
-            </Link>
-          ) : (
-            <Link to="/my-books" className={`flex flex-col items-center justify-center flex-1 h-full space-y-1 ${isActive('/my-books') ? activeClass : inactiveClass}`}>
-              <span className="text-xl">📖</span>
-              <span className="text-[10px] font-medium">{t.myBooks}</span>
-            </Link>
-          )}
-
-          {/* Settings / Profile */}
-          <Link to="/settings" className={`flex flex-col items-center justify-center flex-1 h-full space-y-1 ${isActive('/settings') ? activeClass : inactiveClass}`}>
-            <span className="text-xl">{isAdmin ? '⚙️' : '👤'}</span>
-            <span className="text-[10px] font-medium">{isAdmin ? t.settings : t.profile}</span>
-          </Link>
-        </div>
-      </nav>
-
-      {/* ─── DESKTOP TOP NAV ─── */}
-      <nav className="hidden md:block w-full bg-[var(--bg-surface)] border-b border-[var(--border)] shadow-lg sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            {/* Left: Brand + links */}
-            <div className="flex items-center gap-8">
-              <Link to="/" className="text-xl font-bold text-[var(--text-primary)] shrink-0">
-                Pustak Bhishi
-              </Link>
-              <div className="flex items-center gap-1">
-                <Link to="/" className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${isActive('/') ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}`}>
-                  {t.dashboard}
+      <header className="sticky top-0 z-40 w-full bg-surface border-b border-line">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-8">
+            <Link to="/" className="flex"><Wordmark /></Link>
+            <nav aria-label="Main" className="hidden md:flex items-center gap-1">
+              {links.map(({ to, label }) => (
+                <Link key={to} to={to} aria-current={current(to)} className="h-9 px-3 inline-flex items-center rounded-lg text-[15px] text-soft transition-colors hover:text-ink aria-[current]:bg-raised aria-[current]:text-ink">
+                  {label}
                 </Link>
-                <Link to="/books" className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${isActive('/books') ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}`}>
-                  {t.books}
-                </Link>
-                {!isAdmin && (
-                  <Link to="/my-books" className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${isActive('/my-books') ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}`}>
-                    {t.myBooks}
-                  </Link>
-                )}
-                {isAdmin && (
-                  <Link to="/transactions" className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${isActive('/transactions') ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}`}>
-                    {t.transactions}
-                  </Link>
-                )}
-                <Link to="/settings" className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${isActive('/settings') ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}`}>
-                  {isAdmin ? t.settings : t.myProfile}
-                </Link>
-              </div>
-            </div>
-
-            {/* Right: theme toggle + user info + logout */}
-            <div className="flex items-center gap-3">
-              <ThemeToggle />
-              <span className="text-sm text-[var(--text-secondary)]">{userProfile?.displayName || currentUser.email}</span>
-              {isAdmin && (
-                <span className="px-2 py-1 text-xs font-bold text-[#1e1e1e] bg-[#4ade80] rounded-full">Admin</span>
-              )}
-              <button
-                onClick={handleLogout}
-                className="px-3 py-2 text-sm font-medium text-white transition-colors bg-red-600 rounded-md hover:bg-red-700"
-              >
-                {t.logout}
-              </button>
-            </div>
+              ))}
+            </nav>
           </div>
+          <div className="flex items-center gap-1">
+            <span className="hidden md:inline mr-2 text-[15px] text-soft truncate max-w-56">
+              {userProfile?.displayName || currentUser.email}{isAdmin && <span className="text-muted"> · Admin</span>}
+            </span>
+            <button onClick={toggleTheme} title={themeLabel} aria-label={themeLabel} className={BTN_ICON}>
+              {isDark ? <Sun size={18} strokeWidth={1.5} /> : <Moon size={18} strokeWidth={1.5} />}
+            </button>
+            <button onClick={handleLogout} title={logoutLabel} aria-label={logoutLabel} className={BTN_ICON}>
+              <LogOut size={18} strokeWidth={1.5} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <nav aria-label="Main" className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-line pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-4 h-16">
+          {links.map(({ to, icon: Icon, label }) => (
+            <Link key={to} to={to} aria-current={current(to)} className="flex flex-col items-center justify-center gap-1 text-xs text-muted transition-colors -outline-offset-2 aria-[current]:text-accent-ink aria-[current]:font-medium">
+              <Icon size={20} strokeWidth={1.5} />
+              {label}
+            </Link>
+          ))}
         </div>
       </nav>
     </>
   );
 }
-
-export { ThemeToggle };

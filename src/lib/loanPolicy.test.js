@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeLoanStatus, computeDueDate, fineAtReturn, normalizePolicy, DEFAULT_LOAN_POLICY } from './loanPolicy';
+import { computeLoanStatus, computeDueDate, fineAtReturn, normalizePolicy, returnedOnTime, todayIST, DEFAULT_LOAN_POLICY } from './loanPolicy';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = new Date('2026-06-01T12:00:00Z');
@@ -48,6 +48,30 @@ describe('fineAtReturn', () => {
     const onTime = { borrowedAt: ts(daysAgo(10)), dueDate: ts(computeDueDate(daysAgo(10))) };
     expect(fineAtReturn(late, DEFAULT_LOAN_POLICY, now)).toBe(20);
     expect(fineAtReturn(onTime, DEFAULT_LOAN_POLICY, now)).toBe(0);
+  });
+});
+
+describe('due day (India time)', () => {
+  const borrowed = new Date('2026-12-11'); // what the date input produces: 5:30 am IST
+  const evening = new Date('2027-03-11T18:00:00+05:30');
+  const nextDay = new Date('2027-03-12T00:00:00+05:30');
+  const dueDates = {
+    'new loan': computeDueDate(borrowed),
+    'loan saved with a 5:30 am due date': new Date('2027-03-11T05:30:00+05:30'),
+  };
+
+  for (const [name, due] of Object.entries(dueDates)) {
+    it(`${name}: no fine on the due day, fine from the next midnight`, () => {
+      const txn = { borrowedAt: ts(borrowed), dueDate: ts(due) };
+      expect(computeLoanStatus(txn, DEFAULT_LOAN_POLICY, evening)).toMatchObject({ isOverdue: false, daysLeft: 0, fineDue: 0 });
+      expect(computeLoanStatus(txn, DEFAULT_LOAN_POLICY, nextDay)).toMatchObject({ isOverdue: true, daysOverdue: 1, fineDue: 20 });
+      expect(returnedOnTime({ ...txn, returnedAt: ts(evening) })).toBe(true);
+      expect(returnedOnTime({ ...txn, returnedAt: ts(nextDay) })).toBe(false);
+    });
+  }
+
+  it('todayIST is right before 5:30 am', () => {
+    expect(todayIST(new Date('2026-12-12T02:00:00+05:30'))).toBe('2026-12-12');
   });
 });
 

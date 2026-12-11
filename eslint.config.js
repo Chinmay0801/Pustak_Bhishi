@@ -23,12 +23,12 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', caughtErrors: 'none' }],
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^[A-Z_]', caughtErrors: 'none' }],
     },
   },
   {
     // Node-run one-off scripts and tooling config
-    files: ['scripts/**/*.js', '*.config.js', 'get_excel_headers.js'],
+    files: ['scripts/**/*.js', '*.config.js', 'get_excel_headers.js', 'src/services/firestoreRules.test.js'],
     languageOptions: { globals: globals.node },
   },
 ])

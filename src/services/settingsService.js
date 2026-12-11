@@ -2,7 +2,7 @@ import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { DEFAULT_LOAN_POLICY, normalizePolicy } from "../lib/loanPolicy";
 
-const SETTINGS_DOC = "settings/global";
+export const SETTINGS_DOC = "settings/global";
 
 // Initialize default settings if they don't exist
 export async function initializeGlobalSettings() {

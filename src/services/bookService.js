@@ -14,8 +14,8 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "../firebase";
-import { getLoanPolicy } from "./settingsService";
-import { computeDueDate, computeLoanStatus, fineAtReturn } from "../lib/loanPolicy";
+import { getLoanPolicy, SETTINGS_DOC } from "./settingsService";
+import { computeDueDate, computeLoanStatus, fineAtReturn, normalizePolicy } from "../lib/loanPolicy";
 import { matchUserByName } from "../lib/members";
 
 const BOOKS_COLLECTION = "books";
@@ -28,6 +28,12 @@ async function withLoanStatus(docs) {
     const data = { id: d.id, ...d.data() };
     return { ...data, ...computeLoanStatus(data, policy) };
   });
+}
+
+// The policy as it is right now. Writes must not use the session cache: the
+// rules check the due date and fine against the live settings.
+async function readPolicy(t) {
+  return normalizePolicy((await t.get(doc(db, SETTINGS_DOC))).data());
 }
 
 // Add a new book
@@ -105,15 +111,15 @@ export async function linkContributors(books, users) {
 // Borrow a book. Runs as a Firestore transaction so two members can't borrow
 // the same copy, and the book + transaction docs are written together.
 export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate = null) {
-  const policy = await getLoanPolicy();
   const bDate = borrowDate ? new Date(borrowDate) : new Date();
   const borrowedAtTs = borrowDate ? Timestamp.fromDate(bDate) : serverTimestamp();
-  const dueDateTs = Timestamp.fromDate(computeDueDate(bDate, policy));
 
   const bookRef = doc(db, BOOKS_COLLECTION, bookId);
   const txnRef = doc(collection(db, TRANSACTIONS_COLLECTION));
 
   await runTransaction(db, async (t) => {
+    const policy = await readPolicy(t);
+    const dueDateTs = Timestamp.fromDate(computeDueDate(bDate, policy));
     const snap = await t.get(bookRef);
     if (!snap.exists()) throw new Error("This book no longer exists.");
     if ((snap.data().status ?? "available") !== "available") {
@@ -145,14 +151,14 @@ export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate
 
 // Return a book. The fine owed at this moment is recorded on the transaction.
 // Only an admin may pass markFinePaid (they collected the cash); a member's own
-// return leaves any fine outstanding until an admin marks it paid.
+// return leaves any fine outstanding until an admin marks it paid. Resolves to
+// the fine recorded.
 export async function returnBook(bookId, transactionId, { markFinePaid = false } = {}) {
-  const policy = await getLoanPolicy();
   const bookRef = doc(db, BOOKS_COLLECTION, bookId);
   const txnRef = doc(db, TRANSACTIONS_COLLECTION, transactionId);
 
-  await runTransaction(db, async (t) => {
-    const [txnSnap, bookSnap] = await Promise.all([t.get(txnRef), t.get(bookRef)]);
+  return runTransaction(db, async (t) => {
+    const [policy, txnSnap, bookSnap] = await Promise.all([readPolicy(t), t.get(txnRef), t.get(bookRef)]);
     if (!txnSnap.exists()) throw new Error("Borrow record not found.");
     const txn = txnSnap.data();
     if (txn.isReturned) throw new Error("This book has already been returned.");
@@ -176,6 +182,7 @@ export async function returnBook(bookId, transactionId, { markFinePaid = false }
       fineAmount,
       finePaid: fineAmount === 0 || markFinePaid,
     });
+    return fineAmount;
   });
 }
 

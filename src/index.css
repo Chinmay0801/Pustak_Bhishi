@@ -3,39 +3,103 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-app: #f4f5f7;
-  --bg-surface: #ffffff;
-  --bg-surface-2: #f8f9fb;
-  --bg-input: #ffffff;
-  --bg-hover: #eef0f3;
-  --border: #e3e5e9;
-  --border-strong: #cfd3da;
-  --text-primary: #14161a;
-  --text-secondary: #52565f;
-  --text-muted: #8b8f98;
+  --app: #fafafa;
+  --surface: #ffffff;
+  --raised: #f4f4f5;
+  --line: rgb(23 23 23 / 0.1);
+  --line-strong: rgb(23 23 23 / 0.2);
+  --ink: #171717;
+  --soft: #525252;
+  --muted: #6b6b6b;
+  --accent: #1f5b45;
+  --accent-hover: #184a38;
+  --accent-ink: #1f5b45;
+  --danger: #b42318;
+  --danger-fill: #b42318;
+  --shelf-wall: #ece7dd;
+  --shelf-board: #b39a78;
 }
 
 .dark {
-  --bg-app: #121212;
-  --bg-surface: #1a1a1a;
-  --bg-surface-2: #161616;
-  --bg-input: #141414;
-  --bg-hover: #242424;
-  --border: #2a2a2a;
-  --border-strong: #333333;
-  --text-primary: #ffffff;
-  --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
+  color-scheme: dark;
+  --app: #141415;
+  --surface: #19191b;
+  --raised: #232325;
+  --line: rgb(237 237 237 / 0.09);
+  --line-strong: rgb(237 237 237 / 0.18);
+  --ink: #ededed;
+  --soft: #a1a1a6;
+  --muted: #929298;
+  --accent: #2c7359;
+  --accent-hover: #35856a;
+  --accent-ink: #7fc4a7;
+  --danger: #f0817a;
+  --danger-fill: #b3372d;
+  --shelf-wall: #1c1a18;
+  --shelf-board: #5c4a36;
 }
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  background-color: var(--bg-app);
-  color: var(--text-primary);
-  transition: background-color 0.15s ease, color 0.15s ease;
+@theme inline {
+  --color-app: var(--app);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --color-danger-fill: var(--danger-fill);
+  --color-shelf-wall: var(--shelf-wall);
+  --color-shelf-board: var(--shelf-board);
+  --font-sans: "Mukta", system-ui, sans-serif;
+  --font-title: "Tiro Devanagari Marathi", Georgia, serif;
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  body {
+    background-color: var(--app);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+
+  input:is([type="checkbox"], [type="radio"]) {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+}
+
+/* A cloth-bound book: --cloth is the color, the strip on the left is the hinge. */
+.cloth {
+  background-color: var(--cloth);
+  color: #f6eedd;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 4px 12px rgb(0 0 0 / 0.1);
+}
+
+.cloth-cover {
+  border-radius: 2px 4px 4px 2px;
+  background-image: linear-gradient(90deg, rgb(0 0 0 / 0.2) 0 5%, rgb(255 255 255 / 0.12) 5% 6%, rgb(0 0 0 / 0.12) 7% 8%, transparent 8%);
+}
+
+.cloth-spine {
+  border-radius: 2px 2px 0 0;
+  background-image: linear-gradient(90deg, rgb(0 0 0 / 0.22), transparent 22% 78%, rgb(0 0 0 / 0.22));
 }

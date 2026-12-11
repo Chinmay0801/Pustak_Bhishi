@@ -1,4 +1,4 @@
-import { collection, doc, updateDoc, setDoc, getDoc, getDocs, deleteDoc, query, where, limit, addDoc, runTransaction, writeBatch, serverTimestamp } from "firebase/firestore";
+import { collection, doc, updateDoc, setDoc, getDoc, getDocs, deleteDoc, query, where, limit, runTransaction, writeBatch, serverTimestamp, deleteField } from "firebase/firestore";
 import { updateProfile } from "firebase/auth";
 import { db, auth } from "../firebase";
 
@@ -69,14 +69,17 @@ export async function ensureBootstrapMarker(uid) {
 }
 
 // --- PENDING INVITES (Pre-registered Members) ---
+// Every signed-in user can read pendingInvites (names only). Phone numbers live
+// in inviteContacts/{same id}, which only admins can read.
 const INVITES_COLLECTION = "pendingInvites";
+const INVITE_CONTACTS_COLLECTION = "inviteContacts";
 
-export async function addPendingInvite(name, phone) {
-  return addDoc(collection(db, INVITES_COLLECTION), {
-    name: name,
-    phone: phone,
-    createdAt: new Date(),
-  });
+export async function addPendingInvite(name, phone = "") {
+  const inviteRef = doc(collection(db, INVITES_COLLECTION));
+  const batch = writeBatch(db);
+  batch.set(inviteRef, { name, createdAt: new Date() });
+  if (phone) batch.set(doc(db, INVITE_CONTACTS_COLLECTION, inviteRef.id), { phone });
+  await batch.commit();
 }
 
 export async function getPendingInvites() {
@@ -84,13 +87,35 @@ export async function getPendingInvites() {
   return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
 
+// Invites with their phone numbers (admin only). Also moves phones that older
+// versions stored on the public invite into inviteContacts.
+export async function getInvitesWithPhones() {
+  const [invites, contacts] = await Promise.all([
+    getPendingInvites(),
+    getDocs(collection(db, INVITE_CONTACTS_COLLECTION)),
+  ]);
+  const phones = new Map(contacts.docs.map((d) => [d.id, d.data().phone]));
+
+  await Promise.all(invites.filter((i) => i.phone !== undefined).map((i) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, INVITE_CONTACTS_COLLECTION, i.id), { phone: i.phone });
+    batch.update(doc(db, INVITES_COLLECTION, i.id), { phone: deleteField() });
+    return batch.commit().catch((err) => console.error("Failed to move invite phone", err));
+  }));
+
+  return invites.map((i) => ({ ...i, phone: i.phone ?? phones.get(i.id) ?? "" }));
+}
+
 export async function deletePendingInvite(inviteId) {
-  return deleteDoc(doc(db, INVITES_COLLECTION, inviteId));
+  const batch = writeBatch(db);
+  batch.delete(doc(db, INVITES_COLLECTION, inviteId));
+  batch.delete(doc(db, INVITE_CONTACTS_COLLECTION, inviteId));
+  return batch.commit();
 }
 
 // Claim an invite atomically: copy it into users/{uid} and delete it, failing
 // if someone else claimed it first.
-export async function claimInvite(uid, inviteId, extra = {}) {
+export async function claimInvite(uid, inviteId, extra) {
   const inviteRef = doc(db, INVITES_COLLECTION, inviteId);
   let displayName;
   await runTransaction(db, async (t) => {
@@ -98,15 +123,14 @@ export async function claimInvite(uid, inviteId, extra = {}) {
     if (!snap.exists()) {
       throw new Error("Someone else just claimed this name. Please reload and pick again, or contact an admin.");
     }
-    const { name, phone } = snap.data();
-    displayName = name;
+    displayName = snap.data().name;
     t.set(doc(db, USERS_COLLECTION, uid), {
       ...extra,
-      displayName: name,
-      phoneNumber: extra.phoneNumber || phone,
+      displayName,
       claimedInviteId: inviteId,
     }, { merge: true });
     t.delete(inviteRef);
+    t.delete(doc(db, INVITE_CONTACTS_COLLECTION, inviteId));
   });
   await syncAuthDisplayName(uid, displayName);
 }

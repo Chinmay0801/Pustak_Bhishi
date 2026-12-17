@@ -31,3 +31,4 @@ dist-ssr
 
 # Member data (names) stays local
 Data/*.xlsx
+Data/*.csv

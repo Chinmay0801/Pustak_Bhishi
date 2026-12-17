@@ -22,10 +22,10 @@ firebase deploy --only firestore:rules,firestore:indexes   # project: pustakbhis
 
 **Data layer**: `src/firebase.js` initializes the Firebase app from `VITE_FIREBASE_*` env vars and exports `auth`/`db`. All Firestore access is centralized in `src/services/*.js` — pages never call Firestore directly:
 - `bookService.js` — books & transactions collections (borrow/return, bulk delete, fine calculation). `getBooks()` is cached per tab for 5 minutes (each book is a billed read) and dropped after any book write; use `countBooks()` / targeted queries instead of loading all books for one number
-- `userService.js` — `users` collection and first-admin bootstrap
+- `userService.js` — `users` collection, first-admin bootstrap, and `ownerPhones/{10-digit phone}` = `{ names }` (admin-entered phones for Excel owner names; members may `get` one, only admins list/write)
 - `settingsService.js` — `settings/global` doc for library-wide config, incl. loan policy (`loanDays`, `fineAmount`; `getLoanPolicy()` caches it)
 
-Pure logic lives in `src/lib/` (`loanPolicy.js`, `excelImport.js`, `members.js`) with Vitest tests alongside. `firestore.rules` is the real access control — client-side `isAdmin` checks are UI only.
+Pure logic lives in `src/lib/` (`loanPolicy.js`, `excelImport.js`, `members.js`, `digits.js` — Marathi→English digits, `normPhone` = last 10 digits) with Vitest tests alongside. `firestore.rules` is the real access control — client-side `isAdmin` checks are UI only.
 
 **Auth/profile flow**: `src/context/AuthContext.jsx` wraps the app and exposes `currentUser` (Firebase Auth user) and `userProfile` (the Firestore `users/{uid}` doc, which carries `isAdmin`, `displayName`, `phoneNumber`). `App.jsx`'s `PrivateRoute` gates on both: unauthenticated → `/login`; authenticated but missing `displayName`/`phoneNumber` → `/setup-profile`; `requireAdmin` routes check `userProfile.isAdmin`.
 
@@ -37,7 +37,9 @@ Pure logic lives in `src/lib/` (`loanPolicy.js`, `excelImport.js`, `members.js`)
 
 **Borrow/return & fines**: `borrowBook`/`returnBook` in `bookService.js` run as Firestore transactions over the book doc and its `transactions` doc (borrow fails if the book isn't available). Active-loan fines are computed at read time (`computeLoanStatus`): flat `fineAmount` once the due day is over in India time (`dayEnd` in `loanPolicy.js`, mirrored in `firestore.rules`). On return the fine is recorded as `fineAmount`; a member's own return leaves `finePaid: false` if overdue, admins pass `markFinePaid: true` or use `markFinePaid()` later (Transactions page).
 
-**Member linkage**: books carry `contributor` (name text) and `contributorUid`; `isContributedBy` prefers the uid and falls back to name match.
+**Member linkage**: books carry `contributor` (name text) and `contributorUid`. A member sees their books immediately via `getBooksContributedBy` (uid, their name, or owner names stored under their phone in `ownerPhones`); admin page loads backfill `contributorUid` (`linkContributors`: phone first, then unique name match). Phone is required (10 digits) at signup.
+
+**Adding books**: admins (Settings → Books) and members (My books → Contributed, owner fixed to themselves; rules `isOwnBookByMember`) use `src/components/AddBookForm.jsx`. A blank number gets the next free one. Book numbers are stored in English digits; `getBooks` converts older Marathi-digit numbers on read, and searches accept either.
 
 **Styling**: Tailwind CSS v4 (via `@tailwindcss/postcss`), light and dark. Colors are CSS variables in `src/index.css` mapped to short classes (`bg-surface`, `text-soft`, `border-line`, `text-danger`); use those, not raw Tailwind colors. Shared class strings and date/loan text are in `src/components/styles.js`, shared pieces (book `Cover`, `DueStamp`, `Stats`, `Tabs`) in `src/components/ui.jsx`. Messages go through `useToast()`, icons come from `lucide-react`, fonts are Mukta and Tiro Devanagari Marathi (`font-title`, book titles only).
 

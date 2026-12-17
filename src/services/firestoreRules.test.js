@@ -155,6 +155,40 @@ describe.skipIf(!HOST)('firestore.rules', () => {
     await denied(batch.commit());
   });
 
+  it('a member can add their own book, but not for someone else or already on loan', async () => {
+    const db = dbAs('member');
+    const own = { title: 'Mine', author: 'A', bookNumber: '900', price: '', contributor: 'Member', contributorUid: 'member', status: 'available' };
+    await books.addBook(own);
+    expect((await getDocs(collection(dbAs('owner'), 'books'))).docs.some((d) => d.data().title === 'Mine')).toBe(true);
+    await denied(books.addBook({ ...own, contributorUid: 'admin' }));
+    await denied(books.addBook({ ...own, status: 'borrowed' }));
+    await denied(books.addBook({ ...own, borrowedBy: 'member' }));
+    await denied(setDoc(doc(db, 'books/x'), { ...own, createdAt: serverTimestamp(), title: '' }));
+  });
+
+  it('owner phones: admin writes, a member reads one number but cannot list them all', async () => {
+    as('admin');
+    await users.setOwnerPhone('Sujata Bhave', '9876543210', '');
+    as('member');
+    expect(await users.getOwnerNames('9876543210')).toEqual(['Sujata Bhave']);
+    await denied(getDocs(collection(dbAs('member'), 'ownerPhones')));
+    await denied(users.setOwnerPhone('Member', '1111111111', ''));
+  });
+
+  it("a member signing up with an owner's phone sees that owner's books, and the admin links them", async () => {
+    await seed('books/s1', { title: 'S', contributor: 'Sujata Bhave', status: 'available', bookNumber: '१२' });
+    await seed('ownerPhones/9876543210', { names: ['Sujata Bhave'] });
+    await seed('users/sujata', { displayName: 'Sujata', phoneNumber: '+91 98765 43210' });
+    as('sujata');
+    const mine = await books.getBooksContributedBy({ uid: 'sujata', displayName: 'Sujata', phoneNumber: '+91 98765 43210' });
+    expect(mine.map((b) => [b.id, b.bookNumber])).toEqual([['s1', '12']]);
+
+    as('admin');
+    const all = await users.getAllUsers();
+    expect(await books.linkContributors([{ id: 's1', contributor: 'Sujata Bhave' }], all, await users.getOwnerPhones())).toBe(1);
+    expect((await read('books/s1')).contributorUid).toBe('sujata');
+  });
+
   it('anyone signed in can create their own plain profile, but not as admin', async () => {
     as('newbie');
     await users.updateUserProfile('newbie', { displayName: 'New', phoneNumber: '4', isAdmin: true });

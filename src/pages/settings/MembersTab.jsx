@@ -1,11 +1,13 @@
+import { useMemo, useState } from 'react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { useAuth } from '../../context/AuthContext';
-import { updateUserRole, deleteUserDoc } from '../../services/userService';
+import { updateUserRole, deleteUserDoc, setOwnerPhone } from '../../services/userService';
 import { isContributedBy } from '../../lib/members';
+import { normPhone } from '../../lib/digits';
 import { useToast } from '../../context/ToastContext';
 import { SectionTitle, Spinner } from '../../components/ui';
-import { BTN_SMALL, CARD } from '../../components/styles';
+import { BTN_SMALL, CARD, INPUT } from '../../components/styles';
 
 function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin, onDelete }) {
   const donated = books.filter(b => isContributedBy(b, user));
@@ -71,10 +73,77 @@ function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin,
   );
 }
 
+// One owner name from the books, with the phone that links their books to
+// the member who signs up with that number.
+function OwnerRow({ name, count, phone, member, onSave }) {
+  const [value, setValue] = useState(phone);
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setSaving(true);
+    await onSave(name, value, phone);
+    setSaving(false);
+  }
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 border-t border-line first:border-t-0">
+      <div className="flex-1 min-w-40">
+        <p className="text-[15px] text-ink truncate">{name}</p>
+        <p className="text-sm text-muted">
+          {count} {count === 1 ? 'book' : 'books'} · {member ? `linked to ${member.displayName || member.email}` : 'not linked yet'}
+        </p>
+      </div>
+      <form onSubmit={handleSubmit} className="flex gap-2">
+        <input
+          type="tel"
+          aria-label={`Phone number of ${name}`}
+          placeholder="Phone number"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className={`${INPUT} w-44`}
+        />
+        <button type="submit" disabled={saving || normPhone(value) === phone} className={BTN_SMALL + ' h-11!'}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </form>
+    </li>
+  );
+}
+
 export default function MembersTab({ admin }) {
   const { currentUser } = useAuth();
-  const { users, books, txns, loading, reload } = admin;
+  const { users, books, txns, ownerPhones, loading, reload } = admin;
   const showToast = useToast();
+
+  // Each owner name on the books, unlinked ones first.
+  const owners = useMemo(() => {
+    const byName = new Map();
+    for (const b of books) {
+      const name = b.contributor?.trim();
+      if (!name) continue;
+      const o = byName.get(name) ?? { name, count: 0, member: null };
+      o.count++;
+      if (b.contributorUid) o.member ??= users.find(u => u.uid === b.contributorUid) ?? null;
+      byName.set(name, o);
+    }
+    return [...byName.values()].sort((a, b) => (!!a.member - !!b.member) || a.name.localeCompare(b.name));
+  }, [books, users]);
+
+  async function handleSaveOwnerPhone(name, value, oldPhone) {
+    const phone = normPhone(value);
+    if (value.trim() && !phone) {
+      showToast('Enter a 10-digit phone number, or leave it empty.', 'error');
+      return;
+    }
+    try {
+      await setOwnerPhone(name, phone, oldPhone);
+      showToast(phone ? `Saved. ${name}'s books show for the member with this number.` : `Removed the phone of ${name}`);
+      await reload();
+    } catch (err) {
+      showToast('Failed to save the phone: ' + err.message, 'error');
+    }
+  }
 
   async function handleResetPassword(email) {
     if (!window.confirm(`Send a password reset email to ${email}?`)) return;
@@ -107,7 +176,8 @@ export default function MembersTab({ admin }) {
   }
 
   return (
-    <section>
+    <div className="space-y-8">
+      <section>
         <SectionTitle>Members</SectionTitle>
         {loading ? (
           <Spinner />
@@ -127,6 +197,23 @@ export default function MembersTab({ admin }) {
             ))}
           </div>
         )}
-    </section>
+      </section>
+
+      <section className={CARD}>
+        <SectionTitle>Book owners</SectionTitle>
+        <p className="-mt-3 mb-4 text-[15px] text-soft">
+          Add each owner's phone number. When a member signs up with that number, these books show as theirs.
+        </p>
+        {loading ? (
+          <Spinner />
+        ) : (
+          <ul>
+            {owners.map(o => (
+              <OwnerRow key={o.name} {...o} phone={ownerPhones.get(o.name) ?? ''} onSave={handleSaveOwnerPhone} />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { getAllUsers } from '../services/userService';
+import { getAllUsers, getOwnerPhones } from '../services/userService';
 import { getAllTransactions, getBooks, linkContributors } from '../services/bookService';
 import { initializeGlobalSettings } from '../services/settingsService';
 import ProfileTab from './settings/ProfileTab';
@@ -13,24 +13,25 @@ import { BTN_SECONDARY, PAGE } from '../components/styles';
 
 const ADMIN_TABS = ['books', 'members', 'config'];
 
-// Users, books and transactions shared by the admin tabs.
+// Users, books, transactions and owner phones shared by the admin tabs.
 async function fetchAdminData() {
   await initializeGlobalSettings();
-  const [users, books, txns] = await Promise.all([
+  const [users, books, txns, ownerPhones] = await Promise.all([
     getAllUsers(),
     getBooks(),
     getAllTransactions(),
+    getOwnerPhones(),
   ]);
   // Backfill contributorUid for books whose owner has since joined.
-  const linked = await linkContributors(books, users).catch((err) => {
+  const linked = await linkContributors(books, users, ownerPhones).catch((err) => {
     console.error('Failed to link contributors', err);
     return 0;
   });
-  return { users, books: linked > 0 ? await getBooks() : books, txns };
+  return { users, books: linked > 0 ? await getBooks() : books, txns, ownerPhones };
 }
 
 function useAdminData(enabled) {
-  const [data, setData] = useState({ users: [], books: [], txns: [] });
+  const [data, setData] = useState({ users: [], books: [], txns: [], ownerPhones: new Map() });
   const [loaded, setLoaded] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [error, setError] = useState(null);

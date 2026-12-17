@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Upload } from 'lucide-react';
-import { addBook, addBooksBulk, returnBook, bulkDeleteBooks } from '../../services/bookService';
+import { setOwnerPhones } from '../../services/userService';
+import { addBooksBulk, returnBook, bulkDeleteBooks } from '../../services/bookService';
 import { parseBookRows } from '../../lib/excelImport';
 import { matchUserByName } from '../../lib/members';
 import { useToast } from '../../context/ToastContext';
+import AddBookForm from '../../components/AddBookForm';
+import { toLatinDigits } from '../../lib/digits';
 import { Availability, Cover, DueStamp, Empty, Field, SectionTitle, Spinner } from '../../components/ui';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SMALL, CARD, INPUT, TABLE, TD, TH } from '../../components/styles';
-
-const EMPTY_BOOK = { title: '', author: '', bookNumber: '', price: '', contributor: '' };
 
 function withContributorUid(book, users) {
   const user = book.contributor ? matchUserByName(book.contributor, users) : null;
@@ -15,42 +16,15 @@ function withContributorUid(book, users) {
 }
 
 export default function BooksTab({ admin }) {
-  const { books, txns, users, loading, reload } = admin;
+  const { books, txns, users, ownerPhones, loading, reload } = admin;
   const showToast = useToast();
 
   const [importMessage, setImportMessage] = useState('');
   const [importProgress, setImportProgress] = useState(0);
   const [importLoading, setImportLoading] = useState(false);
-  const [singleBook, setSingleBook] = useState(EMPTY_BOOK);
-  const [addingSingleBook, setAddingSingleBook] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
-
-  async function handleAddSingleBook(e) {
-    e.preventDefault();
-    if (!singleBook.title.trim()) {
-      showToast('Please enter the book title.', 'error');
-      return;
-    }
-
-    const bookNumber = singleBook.bookNumber.trim();
-    if (bookNumber && books.some(b => b.bookNumber === bookNumber)) {
-      showToast(`Number ${bookNumber} is already used by another book. Please choose a different one.`, 'error');
-      return;
-    }
-
-    setAddingSingleBook(true);
-    try {
-      await addBook(withContributorUid({ ...singleBook, bookNumber, status: 'available' }, users));
-      showToast(`Added "${singleBook.title}"`);
-      setSingleBook(EMPTY_BOOK);
-      reload();
-    } catch (err) {
-      showToast('Failed to add the book: ' + err.message, 'error');
-    }
-    setAddingSingleBook(false);
-  }
 
   async function handleFileUpload(e) {
     const file = e.target.files[0];
@@ -67,19 +41,28 @@ export default function BooksTab({ admin }) {
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
       const rawData = xlsx.utils.sheet_to_json(worksheet, { header: 1 });
 
-      const { books: parsed, skipped } = parseBookRows(rawData, books.map(b => b.bookNumber));
+      const { books: parsed, skipped, ownerPhones: sheetPhones } = parseBookRows(rawData, books);
       const toAdd = parsed.map(b => withContributorUid({ ...b, status: 'available' }, users));
 
-      setImportMessage(`Adding ${toAdd.length} books…`);
-      try {
-        await addBooksBulk(toAdd, (done, total) => setImportProgress(Math.round((done / total) * 100)));
-      } catch (err) {
-        // Books saved before the failure stay; the reload lets a re-upload skip their numbers.
-        await reload();
-        throw new Error(`${err.message}. Upload the same file again to add the rest (books without a number would be added twice)`);
+      // Phones first: they also link books already in the library.
+      const phonesSaved = sheetPhones.size ? await setOwnerPhones(sheetPhones, ownerPhones) : 0;
+
+      if (toAdd.length) {
+        setImportMessage(`Adding ${toAdd.length} books…`);
+        try {
+          await addBooksBulk(toAdd, (done, total) => setImportProgress(Math.round((done / total) * 100)));
+        } catch (err) {
+          // Books saved before the failure stay; the reload lets a re-upload skip them.
+          await reload();
+          throw new Error(`${err.message}. Upload the same file again to add the rest`);
+        }
       }
 
-      setImportMessage(`Added ${toAdd.length} books.${skipped > 0 ? ` Skipped ${skipped} with a number already in use.` : ''}`);
+      setImportMessage([
+        `Added ${toAdd.length} new ${toAdd.length === 1 ? 'book' : 'books'}.`,
+        skipped > 0 && `${skipped} were already in the library.`,
+        phonesSaved > 0 && `Saved phone numbers for ${phonesSaved} ${phonesSaved === 1 ? 'owner' : 'owners'}.`,
+      ].filter(Boolean).join(' '));
       await reload();
     } catch (err) {
       setImportMessage('The import failed: ' + err.message);
@@ -123,52 +106,27 @@ export default function BooksTab({ admin }) {
   }
 
   const activeBorrows = txns.filter(t => !t.isReturned);
-  const query = searchQuery.trim().toLowerCase();
+  const query = toLatinDigits(searchQuery.trim().toLowerCase());
   const filteredLibraryBooks = books.filter(book =>
     query === '' || [book.title, book.author, book.bookNumber]
       .filter(Boolean)
-      .some(field => String(field).toLowerCase().includes(query))
+      .some(field => toLatinDigits(field).toLowerCase().includes(query))
   );
   const allSelected = selectedIds.length === filteredLibraryBooks.length && filteredLibraryBooks.length > 0;
 
-  const setBook = (key) => (e) => setSingleBook({ ...singleBook, [key]: e.target.value });
 
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <section className={CARD}>
           <SectionTitle>Add a book</SectionTitle>
-          <form onSubmit={handleAddSingleBook} className="space-y-4">
-            <Field label="Title">
-              <input type="text" value={singleBook.title} onChange={setBook('title')} required className={INPUT} />
-            </Field>
-            <Field label="Author">
-              <input type="text" value={singleBook.author} onChange={setBook('author')} className={INPUT} />
-            </Field>
-            <Field label="Owner">
-              <input type="text" list="member-names" value={singleBook.contributor} onChange={setBook('contributor')} className={INPUT} />
-              <datalist id="member-names">
-                {users.filter(u => u.displayName).map(u => <option key={u.uid} value={u.displayName} />)}
-              </datalist>
-            </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Book number">
-                <input type="text" value={singleBook.bookNumber} onChange={setBook('bookNumber')} className={INPUT} />
-              </Field>
-              <Field label="Price (₹)">
-                <input type="text" value={singleBook.price} onChange={setBook('price')} className={INPUT} />
-              </Field>
-            </div>
-            <button type="submit" disabled={addingSingleBook || loading} className={BTN_PRIMARY}>
-              {addingSingleBook ? 'Adding…' : 'Add book'}
-            </button>
-          </form>
+          <AddBookForm books={books} users={users} disabled={loading} onAdded={reload} />
         </section>
 
         <section className={CARD}>
           <SectionTitle>Import from Excel</SectionTitle>
           <p className="mb-4 text-[15px] text-soft">
-            Add many books at once from an .xlsx file. Books with a number already in the library are skipped.
+            Add many books at once from an .xlsx file. You can upload the same sheet again after adding rows: books already in the library are skipped. An optional phone column (फोन / मोबाईल / Phone) links each owner's books to the member with that number.
           </p>
           <label className={`flex flex-col items-center gap-2 p-8 text-[15px] font-medium text-ink border border-dashed border-line-strong rounded-lg transition-colors has-focus-visible:outline-2 has-focus-visible:outline-accent-ink ${importLoading || loading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-raised'}`}>
             <Upload size={18} strokeWidth={1.5} className="text-muted" />

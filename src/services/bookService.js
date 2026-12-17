@@ -17,7 +17,9 @@ import {
 import { db } from "../firebase";
 import { getLoanPolicy, SETTINGS_DOC } from "./settingsService";
 import { computeDueDate, computeLoanStatus, fineAtReturn, normalizePolicy } from "../lib/loanPolicy";
-import { isContributedBy, matchUserByName } from "../lib/members";
+import { matchUserByName, normName } from "../lib/members";
+import { normPhone, toLatinDigits } from "../lib/digits";
+import { getOwnerNames } from "./userService";
 
 const BOOKS_COLLECTION = "books";
 const TRANSACTIONS_COLLECTION = "transactions";
@@ -91,7 +93,7 @@ export function getBooks() {
   if (!booksCache || Date.now() - booksCache.at > BOOKS_TTL_MS) {
     const q = query(collection(db, BOOKS_COLLECTION), orderBy("createdAt", "desc"));
     const promise = getDocs(q)
-      .then((snapshot) => snapshot.docs.map((d) => ({ id: d.id, ...d.data() })))
+      .then((snapshot) => snapshot.docs.map(toBook))
       .catch((err) => {
         if (booksCache?.promise === promise) dropBooksCache();
         throw err;
@@ -101,22 +103,34 @@ export function getBooks() {
   return booksCache.promise;
 }
 
+// Book numbers from older imports are in Marathi digits; show and compare them
+// in English digits everywhere.
+function toBook(d) {
+  const data = d.data();
+  return { id: d.id, ...data, bookNumber: toLatinDigits(data.bookNumber) };
+}
+
 // Number of books: one billed read per 1000 books instead of one per book.
 export async function countBooks() {
   return (await getCountFromServer(collection(db, BOOKS_COLLECTION))).data().count;
 }
 
-// Books given by this member: linked by uid, or not linked yet but carrying
-// their exact name.
+// Books given by this member: linked to their uid, or not linked yet but
+// carrying their name or an owner name the admin entered for their phone.
 export async function getBooksContributedBy(user) {
+  const ownerNames = await getOwnerNames(normPhone(user.phoneNumber));
+  // Firestore's "in" takes at most 30 values.
+  const names = [...new Set([user.displayName, ...ownerNames].filter(Boolean))].slice(0, 30);
   const books = collection(db, BOOKS_COLLECTION);
   const queries = [getDocs(query(books, where("contributorUid", "==", user.uid)))];
-  if (user.displayName) queries.push(getDocs(query(books, where("contributor", "==", user.displayName))));
+  if (names.length) queries.push(getDocs(query(books, where("contributor", "in", names))));
+  const mine = new Set(names.map(normName));
   const byId = new Map();
   for (const snap of await Promise.all(queries)) {
-    snap.docs.forEach((d) => byId.set(d.id, { id: d.id, ...d.data() }));
+    snap.docs.forEach((d) => byId.set(d.id, toBook(d)));
   }
-  return [...byId.values()].filter((b) => isContributedBy(b, user));
+  return [...byId.values()].filter((b) =>
+    b.contributorUid ? b.contributorUid === user.uid : mine.has(normName(b.contributor)));
 }
 
 // Delete a book
@@ -135,13 +149,21 @@ export async function bulkDeleteBooks(bookIds) {
   }
 }
 
-// Set contributorUid on books whose contributor name uniquely matches a member.
-// Returns the number of books linked. Admin only (rules).
-export async function linkContributors(books, users) {
+// Set contributorUid on books whose owner is a member: by the phone the admin
+// entered for that owner name, else by a unique name match. Returns the number
+// of books linked. Admin only (rules).
+export async function linkContributors(books, users, ownerPhones = new Map()) {
+  const byPhone = new Map();
+  for (const u of users) {
+    const phone = normPhone(u.phoneNumber);
+    // Two profiles with one phone: ambiguous, link neither.
+    if (phone) byPhone.set(phone, byPhone.has(phone) ? null : u);
+  }
   const updates = [];
   for (const book of books) {
     if (book.contributorUid || !book.contributor) continue;
-    const user = matchUserByName(book.contributor, users);
+    const phone = ownerPhones.get(book.contributor.trim());
+    const user = (phone && byPhone.get(phone)) || matchUserByName(book.contributor, users);
     if (user) updates.push([book.id, user.uid]);
   }
   for (let i = 0; i < updates.length; i += BATCH_LIMIT) {

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLoanPolicy } from '../hooks/useLoanPolicy';
 import { computeDueDate, computeLoanStatus, todayIST } from '../lib/loanPolicy';
+import { toLatinDigits } from '../lib/digits';
 import { Availability, Cover, DueStamp, Empty, Field, PageHeader, Spinner } from '../components/ui';
 import { BTN_ICON, BTN_PRIMARY, BTN_SECONDARY, BTN_SMALL, INPUT, LINK, PAGE, loanText } from '../components/styles';
 
@@ -134,11 +135,11 @@ export default function Catalog() {
   }, [books]);
 
   const filteredBooks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    // Marathi digits count as English ones, so "१२" and "12" both find book 12.
+    const q = toLatinDigits(searchQuery.trim().toLowerCase());
     return books.filter(book => {
-      // String(): book numbers entered in the Firebase console can be numbers.
       const matchSearch = !q || [book.title, book.author, book.contributor, book.bookNumber]
-        .filter(Boolean).some(f => String(f).toLowerCase().includes(q));
+        .filter(Boolean).some(f => toLatinDigits(f).toLowerCase().includes(q));
       const matchStatus = statusFilter === 'all' || book.status === statusFilter;
       const matchDonor = donorFilter === 'all' || book.contributor?.trim().toLowerCase() === donorFilter.toLowerCase();
       return matchSearch && matchStatus && matchDonor;

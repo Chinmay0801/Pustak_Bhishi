@@ -14,14 +14,20 @@ describe('findHeaderRow', () => {
 
 describe('mapColumns', () => {
   it('matches Marathi headers', () => {
-    expect(mapColumns(['अ. नंबर', 'पुस्तकाचे नाव', 'लेखक', 'किंमत', 'भिशी सभासद'])).toEqual({
-      bookNumber: 0, title: 1, author: 2, price: 3, contributor: 4,
+    expect(mapColumns(['अ. नंबर', 'पुस्तकाचे नाव', 'लेखक', 'किंमत', 'भिशी सभासद', 'मोबाईल'])).toEqual({
+      bookNumber: 0, title: 1, author: 2, price: 3, contributor: 4, phone: 5,
     });
   });
 
   it('matches English headers case-insensitively', () => {
     expect(mapColumns(['Title', 'AUTHOR', 'Book Number', 'Price', 'Owner'])).toEqual({
-      title: 0, author: 1, bookNumber: 2, price: 3, contributor: 4,
+      title: 0, author: 1, bookNumber: 2, price: 3, contributor: 4, phone: -1,
+    });
+  });
+
+  it("doesn't mistake 'Owner phone number' for the owner or the book number", () => {
+    expect(mapColumns(['Owner phone number', "Book's Name", 'Number', "Owner's name"])).toMatchObject({
+      phone: 0, title: 1, bookNumber: 2, contributor: 3,
     });
   });
 
@@ -43,9 +49,29 @@ describe('parseBookRows', () => {
 
   it('skips duplicates against existing numbers and within the sheet', () => {
     const raw = [header, [1, 'A', 'x'], [2, 'B', 'y'], [2, 'B again', 'y'], [3, 'C', 'z']];
-    const { books, skipped } = parseBookRows(raw, ['3']);
+    const { books, skipped } = parseBookRows(raw, [{ bookNumber: '3' }]);
     expect(books.map(b => b.title)).toEqual(['A', 'B']);
     expect(skipped).toBe(2);
+  });
+
+  it('stores Marathi book numbers in English digits, also when checking duplicates', () => {
+    const { books, skipped } = parseBookRows([header, ['१२', 'A', 'x'], ['१३', 'B', 'y']], [{ bookNumber: '१३' }]);
+    expect(books.map(b => b.bookNumber)).toEqual(['12']);
+    expect(skipped).toBe(1);
+  });
+
+  it('re-importing the same sheet adds nothing, also for books without a number', () => {
+    const raw = [header, [1, 'A', 'x', '', 'Yogita'], ['', 'No number', 'y', '', 'Yogita']];
+    const first = parseBookRows(raw);
+    expect(first.books).toHaveLength(2);
+    const again = parseBookRows(raw, first.books);
+    expect(again).toMatchObject({ books: [], skipped: 2 });
+  });
+
+  it('collects owner phones, also from rows already in the library', () => {
+    const raw = [[...header, 'फोन'], [1, 'A', 'x', '', 'Yogita', '+91 96046 41090'], [2, 'B', 'y', '', 'Neha', '123']];
+    const { ownerPhones } = parseBookRows(raw, [{ bookNumber: '1' }]);
+    expect([...ownerPhones]).toEqual([['Yogita', '9604641090']]);
   });
 
   it('keeps rows without a book number and defaults the author', () => {

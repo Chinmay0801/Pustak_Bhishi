@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getActiveTransactions, getPastTransactions, returnBook, getBooksContributedBy } from '../services/bookService';
+import { getActiveTransactions, getPastTransactions, returnBook, getBooksContributedBy, getBooks } from '../services/bookService';
+import AddBookForm from '../components/AddBookForm';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { returnedOnTime } from '../lib/loanPolicy';
-import { Availability, Cover, Empty, LoanCard, PageHeader, Spinner, Stats, Tabs } from '../components/ui';
-import { BTN_SMALL, LINK, LIST, PAGE, fmtDate } from '../components/styles';
+import { Availability, Cover, Empty, LoanCard, PageHeader, SectionTitle, Spinner, Stats, Tabs } from '../components/ui';
+import { BTN_SMALL, CARD, LINK, LIST, PAGE, fmtDate } from '../components/styles';
 
 function ActiveTab({ transactions, onReturn, loading }) {
   if (loading) return <Spinner />;
@@ -51,26 +52,36 @@ function HistoryTab({ history, loading }) {
   );
 }
 
-function ContributedTab({ books, loading }) {
+function ContributedTab({ books, loading, allBooks, owner, onAdded }) {
   if (loading) return <Spinner />;
-  if (books.length === 0) return <Empty title="Books you give to the library will show here" />;
+
+  const addForm = (
+    <section className={`${CARD} mb-6`}>
+      <SectionTitle>Add a book you are giving</SectionTitle>
+      {allBooks ? <AddBookForm books={allBooks} owner={owner} onAdded={onAdded} /> : <Spinner />}
+    </section>
+  );
+  if (books.length === 0) return <>{addForm}<Empty title="Books you give to the library will show here" /></>;
 
   return (
-    <ul className={LIST}>
-      {books.map(book => (
-        <li key={book.id} className="flex items-center gap-4 p-4 sm:px-6">
-          <Cover title={book.title} />
-          <div className="flex-1 min-w-0">
-            <p className="font-title text-base text-ink truncate">{book.title}</p>
-            <p className="text-sm text-muted truncate">{book.author}{book.bookNumber && ` · No. ${book.bookNumber}`}</p>
-          </div>
-          <div className="shrink-0 max-w-[40%] text-right">
-            <Availability status={book.status} />
-            {book.status === 'borrowed' && book.borrowedByName && <p className="text-sm text-muted truncate">{book.borrowedByName}</p>}
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      {addForm}
+      <ul className={LIST}>
+        {books.map(book => (
+          <li key={book.id} className="flex items-center gap-4 p-4 sm:px-6">
+            <Cover title={book.title} />
+            <div className="flex-1 min-w-0">
+              <p className="font-title text-base text-ink truncate">{book.title}</p>
+              <p className="text-sm text-muted truncate">{book.author}{book.bookNumber && ` · No. ${book.bookNumber}`}</p>
+            </div>
+            <div className="shrink-0 max-w-[40%] text-right">
+              <Availability status={book.status} />
+              {book.status === 'borrowed' && book.borrowedByName && <p className="text-sm text-muted truncate">{book.borrowedByName}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -79,6 +90,8 @@ export default function MyBooks() {
   const [transactions, setTransactions] = useState([]);
   const [history, setHistory] = useState([]);
   const [donatedBooks, setDonatedBooks] = useState([]);
+  // The whole catalog, only for the add-book form (number check + next number).
+  const [allBooks, setAllBooks] = useState(null);
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -92,7 +105,7 @@ export default function MyBooks() {
       setError(null);
       const [data, donated] = await Promise.all([
         getActiveTransactions(currentUser.uid),
-        getBooksContributedBy({ uid: currentUser.uid, displayName: userProfile?.displayName }),
+        getBooksContributedBy({ uid: currentUser.uid, displayName: userProfile?.displayName, phoneNumber: userProfile?.phoneNumber }),
       ]);
       setTransactions(data);
       setDonatedBooks(donated);
@@ -102,11 +115,25 @@ export default function MyBooks() {
     } finally {
       setLoading(false);
     }
-  }, [currentUser.uid, userProfile?.displayName]);
+  }, [currentUser.uid, userProfile?.displayName, userProfile?.phoneNumber]);
 
   useEffect(() => {
     fetchActive();
   }, [fetchActive]);
+
+  useEffect(() => {
+    if (activeTab !== 'contributed' || allBooks) return;
+    let cancelled = false;
+    getBooks()
+      .then((list) => { if (!cancelled) setAllBooks(list); })
+      .catch((err) => showToast('Could not load the catalog: ' + err.message, 'error'));
+    return () => { cancelled = true; };
+  }, [activeTab, allBooks, showToast]);
+
+  function handleBookAdded() {
+    setAllBooks(null); // reloads with the new book's number taken
+    fetchActive();
+  }
 
   // Lazy-load history on first visit to the tab (and after a return)
   useEffect(() => {
@@ -178,7 +205,15 @@ export default function MyBooks() {
 
       {activeTab === 'active' && <ActiveTab transactions={transactions} onReturn={handleReturn} loading={loading} />}
       {activeTab === 'history' && <HistoryTab history={history} loading={historyLoading} />}
-      {activeTab === 'contributed' && <ContributedTab books={donatedBooks} loading={loading} />}
+      {activeTab === 'contributed' && (
+        <ContributedTab
+          books={donatedBooks}
+          loading={loading}
+          allBooks={allBooks}
+          owner={{ name: userProfile?.displayName, uid: currentUser.uid }}
+          onAdded={handleBookAdded}
+        />
+      )}
     </div>
   );
 }

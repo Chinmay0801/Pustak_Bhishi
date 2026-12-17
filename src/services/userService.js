@@ -1,4 +1,4 @@
-import { collection, doc, updateDoc, setDoc, getDoc, getDocs, deleteDoc, query, where, limit, writeBatch, serverTimestamp } from "firebase/firestore";
+import { collection, doc, updateDoc, setDoc, getDoc, getDocs, deleteDoc, query, where, limit, writeBatch, serverTimestamp, arrayUnion, arrayRemove } from "firebase/firestore";
 import { updateProfile } from "firebase/auth";
 import { db, auth } from "../firebase";
 
@@ -66,4 +66,53 @@ export async function ensureBootstrapMarker(uid) {
   const ref = doc(db, BOOTSTRAP_DOC);
   const snap = await getDoc(ref);
   if (!snap.exists()) await setDoc(ref, { by: uid, at: serverTimestamp() });
+}
+
+// --- BOOK OWNERS' PHONES ---
+// The Excel sheet names book owners but has no phones. Admins enter each
+// owner's phone once; ownerPhones/{10-digit phone} = { names: [owner names] }.
+// Keyed by phone so a member can read the entry for their own number without
+// being able to list everyone's.
+const OWNER_PHONES = "ownerPhones";
+
+// Admin: Map of owner name → phone.
+export async function getOwnerPhones() {
+  const snap = await getDocs(collection(db, OWNER_PHONES));
+  const byName = new Map();
+  snap.docs.forEach((d) => (d.data().names || []).forEach((name) => byName.set(name, d.id)));
+  return byName;
+}
+
+// Admin: give an owner name a phone ('' removes it). Phones are normalized.
+export async function setOwnerPhone(name, phone, oldPhone) {
+  if (phone === oldPhone) return;
+  const batch = writeBatch(db);
+  if (oldPhone) batch.set(doc(db, OWNER_PHONES, oldPhone), { names: arrayRemove(name) }, { merge: true });
+  if (phone) batch.set(doc(db, OWNER_PHONES, phone), { names: arrayUnion(name) }, { merge: true });
+  await batch.commit();
+}
+
+// Admin: save many owner phones at once (Excel import). `phones` and
+// `current` are Maps of owner name → phone; only changes are written.
+// Returns how many owners got a new phone.
+export async function setOwnerPhones(phones, current) {
+  const changed = [...phones].filter(([name, phone]) => current.get(name) !== phone);
+  // Each change is at most two writes; stay under the 500-write batch limit.
+  for (let i = 0; i < changed.length; i += 200) {
+    const batch = writeBatch(db);
+    for (const [name, phone] of changed.slice(i, i + 200)) {
+      const old = current.get(name);
+      if (old) batch.set(doc(db, OWNER_PHONES, old), { names: arrayRemove(name) }, { merge: true });
+      batch.set(doc(db, OWNER_PHONES, phone), { names: arrayUnion(name) }, { merge: true });
+    }
+    await batch.commit();
+  }
+  return changed.length;
+}
+
+// Owner names entered for this (normalized) phone.
+export async function getOwnerNames(phone) {
+  if (!phone) return [];
+  const snap = await getDoc(doc(db, OWNER_PHONES, phone));
+  return snap.exists() ? snap.data().names || [] : [];
 }

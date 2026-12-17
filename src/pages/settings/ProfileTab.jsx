@@ -8,6 +8,7 @@ import { updateUserProfile, deleteUserDoc } from '../../services/userService';
 import { getPastTransactions, getActiveTransactions } from '../../services/bookService';
 import { getGlobalSettings } from '../../services/settingsService';
 import { useToast } from '../../context/ToastContext';
+import { normPhone } from '../../lib/digits';
 import { Cover, Empty, Field, SectionTitle, Spinner } from '../../components/ui';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, CARD, INPUT, LINK, fmtDate } from '../../components/styles';
 
@@ -68,6 +69,10 @@ export default function ProfileTab({ isMarathi }) {
 
   async function handleSaveProfile(e) {
     e.preventDefault();
+    if (!displayName.trim() || !normPhone(phoneNumber)) {
+      showToast('Enter your name and a 10-digit mobile number.', 'error');
+      return;
+    }
     setSavingProfile(true);
     try {
       await updateUserProfile(currentUser.uid, { displayName, phoneNumber, language });

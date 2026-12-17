@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { updateUserProfile, canBootstrapAdmin, bootstrapFirstAdmin } from '../services/userService';
 import { Field, Spinner } from '../components/ui';
+import { normPhone } from '../lib/digits';
 import { BTN_PRIMARY, BTN_SECONDARY, CARD, INPUT } from '../components/styles';
 
 export default function SetupProfile() {
@@ -55,6 +56,10 @@ export default function SetupProfile() {
       setError('Name and phone are required.');
       return;
     }
+    if (!normPhone(phone)) {
+      setError('Enter a 10-digit mobile number. It links the books you gave to your account.');
+      return;
+    }
     setLoading(true);
     setError('');
     const profile = { displayName: name.trim(), phoneNumber: phone.trim(), language: 'english' };
@@ -103,7 +108,7 @@ export default function SetupProfile() {
             <Field label="Full name">
               <input type="text" required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={INPUT} />
             </Field>
-            <Field label="Phone number">
+            <Field label="Mobile number (links the books you gave)">
               <input type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={INPUT} />
             </Field>
             <button type="submit" disabled={loading || !name || !phone} className={`w-full ${BTN_PRIMARY}`}>

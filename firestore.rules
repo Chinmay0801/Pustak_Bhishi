@@ -122,9 +122,22 @@ service cloud.firestore {
         && closesLoan();
     }
 
+    // A member may add a book they are giving: on the shelf, owned by them,
+    // no loan fields.
+    function isOwnBookByMember() {
+      let book = request.resource.data;
+      return signedIn()
+        && book.keys().hasOnly(['title', 'author', 'bookNumber', 'price', 'contributor', 'contributorUid', 'status', 'createdAt'])
+        && book.title is string && book.title.size() > 0
+        && book.status == 'available'
+        && book.contributorUid == request.auth.uid
+        && book.createdAt == request.time;
+    }
+
     match /books/{bookId} {
       allow read: if signedIn();
-      allow create, delete: if isAdmin();
+      allow create: if isAdmin() || isOwnBookByMember();
+      allow delete: if isAdmin();
       allow update: if isAdmin() || (signedIn() && (isBorrowByMember(bookId) || isReturnByBorrower()));
     }
 
@@ -169,6 +182,15 @@ service cloud.firestore {
             && releasesBook());
 
       allow delete: if isAdmin();
+    }
+
+    // ---------------- ownerPhones ----------------
+    // Book owners' phones, keyed by phone: { names: [owner names] }. A member
+    // looks up their own number to find their books; nobody but admins can
+    // list the collection. (Reading one entry needs the phone number already.)
+    match /ownerPhones/{phone} {
+      allow get: if signedIn();
+      allow list, write: if isAdmin();
     }
   }
 }

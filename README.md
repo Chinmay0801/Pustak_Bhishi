@@ -7,7 +7,7 @@ A complete web application built to manage a Marathi library of 800+ books. Buil
 ### 1. Authentication & Security
 - Secure Email & Password Registration via Firebase Auth.
 - Real-time login/logout state management.
-- **Admin Role-Based Access (RBAC):** Users with an `isAdmin` flag in the Firestore database receive special routing permissions, UI access, and invite-code generation tools.
+- **Admin Role-Based Access (RBAC):** Users with an `isAdmin` flag in the Firestore database receive special routing permissions, and UI access.
 - Member Profile setup and password management via the personalized Settings dashboard.
 
 ### 2. Library Catalog (Member View)
@@ -30,7 +30,7 @@ A complete web application built to manage a Marathi library of 800+ books. Buil
 ### 4. Admin Dashboard & Bulk Tooling
 - **Bulk Import Engine (Excel):** Utilizing `xlsx`, the Admin dashboard accepts the legacy `.xlsx` file, parses the Marathi headers, and bulk-uploads hundreds of books into Firestore concurrently with a real-time progress bar.
 - **Transactions Manager:** A dedicated tabular view for administrators to monitor all active and historical borrows, handle manual returns, and **Export to CSV**.
-- **User & Invite Management:** Admins can invite new users, revoke access, and change roles directly from the Settings panel.
+- **User Management:** Anyone can sign up; admins can remove members and change roles from the Settings panel.
 - **Global Settings:** Configure global library parameters like maximum borrow days and library name.
 - **Bulk & Single Delete:** Admins can select multiple books via checkboxes to delete them permanently using Firestore Batched Writes, or single-click delete directly from the Catalog.
 
@@ -52,7 +52,6 @@ A complete web application built to manage a Marathi library of 800+ books. Buil
 ## 📁 Project Structure & Utility Scripts
 
 - `src/`: Contains all React components, pages, context, and Firebase service integrations.
-- `scripts/`: Node.js utility scripts for database management (`import_members.js`, `import_excel_invites.js`, `wipe_books.js`).
 - `Data/`: Contains legacy data like `Book_Data_final.xlsx` used for bulk imports.
 
 ## 👩‍💻 How to Run Locally

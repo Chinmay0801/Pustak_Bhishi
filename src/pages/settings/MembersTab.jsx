@@ -1,13 +1,11 @@
-import { useState } from 'react';
-import { X } from 'lucide-react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { useAuth } from '../../context/AuthContext';
-import { updateUserRole, deleteUserDoc, addPendingInvite, deletePendingInvite } from '../../services/userService';
+import { updateUserRole, deleteUserDoc } from '../../services/userService';
 import { isContributedBy } from '../../lib/members';
 import { useToast } from '../../context/ToastContext';
-import { Field, SectionTitle, Spinner } from '../../components/ui';
-import { BTN_ICON, BTN_PRIMARY, BTN_SMALL, CARD, INPUT } from '../../components/styles';
+import { SectionTitle, Spinner } from '../../components/ui';
+import { BTN_SMALL, CARD } from '../../components/styles';
 
 function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin, onDelete }) {
   const donated = books.filter(b => isContributedBy(b, user));
@@ -75,11 +73,8 @@ function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin,
 
 export default function MembersTab({ admin }) {
   const { currentUser } = useAuth();
-  const { users, books, txns, invites, loading, reload } = admin;
+  const { users, books, txns, loading, reload } = admin;
   const showToast = useToast();
-  const [newInviteName, setNewInviteName] = useState('');
-  const [newInvitePhone, setNewInvitePhone] = useState('');
-  const [busy, setBusy] = useState(false);
 
   async function handleResetPassword(email) {
     if (!window.confirm(`Send a password reset email to ${email}?`)) return;
@@ -111,36 +106,8 @@ export default function MembersTab({ admin }) {
     }
   }
 
-  async function handleAddInvite(e) {
-    e.preventDefault();
-    if (!newInviteName.trim() || !newInvitePhone.trim()) return;
-    setBusy(true);
-    try {
-      await addPendingInvite(newInviteName.trim(), newInvitePhone.trim());
-      setNewInviteName('');
-      setNewInvitePhone('');
-      await reload();
-    } catch (err) {
-      showToast('Failed to add the name: ' + err.message, 'error');
-    }
-    setBusy(false);
-  }
-
-  async function handleDeleteInvite(invite) {
-    if (!window.confirm(`Remove ${invite.name} from the list?`)) return;
-    setBusy(true);
-    try {
-      await deletePendingInvite(invite.id);
-      await reload();
-    } catch (err) {
-      showToast('Failed to remove the name: ' + err.message, 'error');
-    }
-    setBusy(false);
-  }
-
   return (
-    <div className="space-y-8">
-      <section>
+    <section>
         <SectionTitle>Members</SectionTitle>
         {loading ? (
           <Spinner />
@@ -160,34 +127,6 @@ export default function MembersTab({ admin }) {
             ))}
           </div>
         )}
-      </section>
-
-      <section className={CARD}>
-        <SectionTitle>Not signed up yet</SectionTitle>
-        <p className="-mt-3 mb-4 text-[15px] text-soft">New members pick their name from this list when they first sign in</p>
-        <form onSubmit={handleAddInvite} className="grid md:grid-cols-[1fr_1fr_auto] md:items-end gap-4 mb-6">
-          <Field label="Full name">
-            <input type="text" value={newInviteName} onChange={(e) => setNewInviteName(e.target.value)} className={INPUT} required />
-          </Field>
-          <Field label="Phone number">
-            <input type="tel" value={newInvitePhone} onChange={(e) => setNewInvitePhone(e.target.value)} className={INPUT} required />
-          </Field>
-          <button type="submit" disabled={busy || loading} className={BTN_PRIMARY}>Add name</button>
-        </form>
-        <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
-          {invites.map(invite => (
-            <li key={invite.id} className="flex items-center justify-between gap-3 py-2 border-t border-line">
-              <div className="min-w-0">
-                <p className="text-[15px] text-ink truncate">{invite.name}</p>
-                <p className="text-sm text-muted tabular-nums">{invite.phone || 'No phone'}</p>
-              </div>
-              <button onClick={() => handleDeleteInvite(invite)} disabled={busy} aria-label={`Remove ${invite.name}`} title="Remove" className={BTN_ICON}>
-                <X size={18} strokeWidth={1.5} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    </section>
   );
 }

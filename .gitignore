@@ -28,3 +28,6 @@ dist-ssr
 .env.*
 
 .vercel
+
+# Member data (names) stays local
+Data/*.xlsx

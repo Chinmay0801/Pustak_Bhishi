@@ -118,13 +118,10 @@ describe.skipIf(!HOST)('firestore.rules', () => {
     }));
   });
 
-  it('a stranger cannot read profiles or invite phones', async () => {
-    await seed('inviteContacts/i1', { phone: '98' });
+  it('a stranger cannot read other profiles', async () => {
     const db = dbAs('stranger');
     await denied(getDoc(doc(db, 'users/member')));
     await denied(getDocs(collection(db, 'users')));
-    await denied(getDoc(doc(db, 'inviteContacts/i1')));
-    await denied(getDocs(collection(db, 'inviteContacts')));
     expect((await getDoc(doc(db, 'users/stranger'))).exists()).toBe(false); // own profile: allowed
     as('admin');
     expect(await users.getAllUsers()).toHaveLength(2);
@@ -143,23 +140,25 @@ describe.skipIf(!HOST)('firestore.rules', () => {
     expect((await read('users/stranger')).isAdmin).toBe(true);
   });
 
-  it('invite phones stay admin-only, old ones are moved, and claiming cleans up', async () => {
-    await seed('pendingInvites/old', { name: 'Old', phone: '111' });
-    as('admin');
-    await users.addPendingInvite('New', '222');
-    await users.addPendingInvite('No phone');
-    const invites = await users.getInvitesWithPhones();
-    expect(Object.fromEntries(invites.map((i) => [i.name, i.phone]))).toEqual({ Old: '111', New: '222', 'No phone': '' });
+  it('two members borrowing the same book at once: exactly one gets it', async () => {
+    await seed('users/member2', { isAdmin: false, displayName: 'Member 2', phoneNumber: '3' });
+    const results = await Promise.allSettled([
+      books.borrowBook('b1', 'T', 'member', 'Member'),
+      books.borrowBook('b1', 'T', 'member', 'Member'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    // Even a hand-written write can't take a book that is out.
+    const db = dbAs('member2');
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'books/b1'), { status: 'borrowed', borrowedBy: 'member2', dueDate: daysFromNow(5), currentTransactionId: 'y' });
+    batch.set(doc(db, 'transactions/y'), { bookId: 'b1', userId: 'member2', dueDate: daysFromNow(5), isReturned: false });
+    await denied(batch.commit());
+  });
 
-    as('stranger');
-    expect((await users.getPendingInvites()).every((i) => !('phone' in i))).toBe(true);
-    await users.claimInvite('stranger', 'old', { phoneNumber: '333' });
-    expect(await read('users/stranger')).toMatchObject({ displayName: 'Old', phoneNumber: '333' });
-    expect(await read('pendingInvites/old')).toBeUndefined();
-    expect(await read('inviteContacts/old')).toBeUndefined();
-
-    as('admin');
-    for (const i of await users.getInvitesWithPhones()) await users.deletePendingInvite(i.id);
-    expect((await getDocs(collection(dbAs('owner'), 'inviteContacts'))).size).toBe(0);
+  it('anyone signed in can create their own plain profile, but not as admin', async () => {
+    as('newbie');
+    await users.updateUserProfile('newbie', { displayName: 'New', phoneNumber: '4', isAdmin: true });
+    expect(await read('users/newbie')).toEqual({ displayName: 'New', phoneNumber: '4' });
+    await denied(updateDoc(doc(dbAs('newbie'), 'users/newbie'), { isAdmin: true }));
   });
 });

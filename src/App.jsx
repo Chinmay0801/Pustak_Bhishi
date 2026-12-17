@@ -3,7 +3,8 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Navbar from './components/Navbar';
-import { Spinner } from './components/ui';
+import { Empty, Spinner } from './components/ui';
+import { BTN_SECONDARY } from './components/styles';
 
 // Route-level code splitting: each page (and heavy deps like xlsx) loads on demand.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -16,11 +17,22 @@ const Transactions = lazy(() => import('./pages/Transactions'));
 
 // Protected Route Component
 function PrivateRoute({ children, requireAdmin }) {
-  const { currentUser, userProfile } = useAuth();
+  const { currentUser, userProfile, profileError, refreshProfile } = useAuth();
   const location = useLocation();
 
   if (!currentUser) {
     return <Navigate to="/login" />;
+  }
+
+  if (profileError) {
+    return (
+      <div className="w-full max-w-lg mx-auto px-4 py-10">
+        <Empty title="Could not load your profile">
+          <p className="mb-4">Check your connection and try again.</p>
+          <button onClick={refreshProfile} className={BTN_SECONDARY}>Try again</button>
+        </Empty>
+      </div>
+    );
   }
 
   const isProfileComplete = userProfile?.displayName && userProfile?.phoneNumber;

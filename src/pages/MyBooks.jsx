@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getActiveTransactions, getPastTransactions, returnBook, getBooks } from '../services/bookService';
+import { getActiveTransactions, getPastTransactions, returnBook, getBooksContributedBy } from '../services/bookService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { isContributedBy } from '../lib/members';
 import { returnedOnTime } from '../lib/loanPolicy';
 import { Availability, Cover, Empty, LoanCard, PageHeader, Spinner, Stats, Tabs } from '../components/ui';
 import { BTN_SMALL, LINK, LIST, PAGE, fmtDate } from '../components/styles';
@@ -91,13 +90,12 @@ export default function MyBooks() {
     try {
       setLoading(true);
       setError(null);
-      const [data, allBooks] = await Promise.all([
+      const [data, donated] = await Promise.all([
         getActiveTransactions(currentUser.uid),
-        getBooks(),
+        getBooksContributedBy({ uid: currentUser.uid, displayName: userProfile?.displayName }),
       ]);
       setTransactions(data);
-      const me = { uid: currentUser.uid, displayName: userProfile?.displayName };
-      setDonatedBooks(allBooks.filter(b => isContributedBy(b, me)));
+      setDonatedBooks(donated);
     } catch (err) {
       console.error('Failed to load my books:', err);
       setError(err.message);

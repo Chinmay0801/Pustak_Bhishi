@@ -5,7 +5,8 @@ import {
   createUserWithEmailAndPassword,
   signOut,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  sendEmailVerification
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
@@ -21,6 +22,8 @@ export function useAuth() {
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
+  // A failed read is not "no profile": that would send existing members to setup.
+  const [profileError, setProfileError] = useState(null);
   const [loading, setLoading] = useState(true);
 
   async function signup(email, password) {
@@ -29,6 +32,11 @@ export function AuthProvider({ children }) {
       email: userCredential.user.email,
       isAdmin: false,
     });
+    // Firebase drops an unverified password when the same email later signs in
+    // with Google; a verified one is kept and the two are linked.
+    sendEmailVerification(userCredential.user).catch((err) =>
+      console.error("Failed to send verification email:", err)
+    );
     return userCredential;
   }
 
@@ -38,10 +46,8 @@ export function AuthProvider({ children }) {
 
   async function loginWithGoogle() {
     const provider = new GoogleAuthProvider();
-    const result = await signInWithPopup(auth, provider);
-    // Note: We don't automatically create a full users doc here if they are new, 
-    // because SetupProfile.jsx handles the linking to pending invites.
-    return result;
+    // New Google users get their profile in SetupProfile.
+    return signInWithPopup(auth, provider);
   }
 
   function logout() {
@@ -49,6 +55,7 @@ export function AuthProvider({ children }) {
   }
 
   async function refreshProfile() {
+    setProfileError(null);
     if (auth.currentUser) {
       try {
         const docRef = doc(db, "users", auth.currentUser.uid);
@@ -66,7 +73,7 @@ export function AuthProvider({ children }) {
         }
       } catch (error) {
         console.error("Error fetching user profile:", error);
-        setUserProfile(null);
+        setProfileError(error);
       }
     } else {
       setUserProfile(null);
@@ -89,6 +96,7 @@ export function AuthProvider({ children }) {
   const value = {
     currentUser,
     userProfile,
+    profileError,
     login,
     signup,
     loginWithGoogle,

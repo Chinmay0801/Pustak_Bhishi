@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, FileSpreadsheet, Library, Settings, UsersRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { getActiveTransactions, getBooks, returnBook } from '../services/bookService';
+import { getActiveTransactions, countBooks, returnBook } from '../services/bookService';
 import { useLoanPolicy } from '../hooks/useLoanPolicy';
 import { Cover, DueStamp, Empty, LoanCard, PageHeader, SectionTitle, Spinner, Stats } from '../components/ui';
 import { BTN_PRIMARY, BTN_SMALL, LIST, PAGE } from '../components/styles';
@@ -79,8 +79,8 @@ function AdminDashboard() {
   async function fetchDashboardData() {
     try {
       setLoading(true);
-      const [allBooks, allTransactions] = await Promise.all([
-        getBooks(),
+      const [bookCount, allTransactions] = await Promise.all([
+        countBooks(),
         getActiveTransactions() // Admin query fetches everything
       ]);
 
@@ -88,7 +88,7 @@ function AdminDashboard() {
       const totalFines = overdueTxns.reduce((sum, t) => sum + t.fineDue, 0);
 
       setStats({
-        books: allBooks.length,
+        books: bookCount,
         borrowed: allTransactions.length,
         overdue: overdueTxns.length,
         fines: totalFines

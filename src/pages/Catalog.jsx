@@ -102,7 +102,6 @@ function BookCard({ book, policy, isMine, isAdmin, onBorrow, onDelete }) {
 
 export default function Catalog() {
   const [books, setBooks] = useState([]);
-  const [filteredBooks, setFilteredBooks] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [donorFilter, setDonorFilter] = useState('all');
@@ -116,9 +115,7 @@ export default function Catalog() {
   async function fetchBooks() {
     try {
       setLoading(true);
-      const list = await getBooks();
-      setBooks(list);
-      setFilteredBooks(list);
+      setBooks(await getBooks());
     } catch (err) {
       console.error('Failed to load books:', err);
     } finally {
@@ -127,7 +124,6 @@ export default function Catalog() {
   }
 
   useEffect(() => { fetchBooks(); }, []);
-  useEffect(() => { setFilteredBooks(books); }, [books]);
 
   const donors = useMemo(() => {
     const names = books.map(b => b.contributor?.trim()).filter(Boolean);
@@ -137,22 +133,22 @@ export default function Catalog() {
     return ['all', ...unique];
   }, [books]);
 
-  function applyFilters() {
+  const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    setFilteredBooks(books.filter(book => {
+    return books.filter(book => {
+      // String(): book numbers entered in the Firebase console can be numbers.
       const matchSearch = !q || [book.title, book.author, book.contributor, book.bookNumber]
-        .filter(Boolean).some(f => f.toLowerCase().includes(q));
+        .filter(Boolean).some(f => String(f).toLowerCase().includes(q));
       const matchStatus = statusFilter === 'all' || book.status === statusFilter;
       const matchDonor = donorFilter === 'all' || book.contributor?.trim().toLowerCase() === donorFilter.toLowerCase();
       return matchSearch && matchStatus && matchDonor;
-    }));
-  }
+    });
+  }, [books, searchQuery, statusFilter, donorFilter]);
 
   function handleResetFilters() {
     setSearchQuery('');
     setStatusFilter('all');
     setDonorFilter('all');
-    setFilteredBooks(books);
   }
 
   async function handleDelete(book) {
@@ -192,7 +188,7 @@ export default function Catalog() {
       <PageHeader title="Catalog" sub={loading ? 'Loading books' : `${books.length} books, ${available} available, ${borrowed} on loan`} />
 
       <form
-        onSubmit={(e) => { e.preventDefault(); applyFilters(); }}
+        onSubmit={(e) => e.preventDefault()}
         className="grid grid-cols-2 md:flex gap-3 mb-6"
       >
         <div className="relative col-span-2 md:flex-1">
@@ -214,8 +210,7 @@ export default function Catalog() {
         <select aria-label="Owner" value={donorFilter} onChange={e => setDonorFilter(e.target.value)} className={`${INPUT} md:w-48`}>
           {donors.map(n => <option key={n} value={n}>{n === 'all' ? 'All owners' : n}</option>)}
         </select>
-        <button type="button" onClick={handleResetFilters} className={BTN_SECONDARY}>Reset</button>
-        <button type="submit" className={BTN_PRIMARY}>Search</button>
+        <button type="button" onClick={handleResetFilters} className={`col-span-2 md:col-span-1 ${BTN_SECONDARY}`}>Reset</button>
       </form>
 
       {!loading && filteredBooks.length !== books.length && (

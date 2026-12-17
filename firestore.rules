@@ -170,26 +170,5 @@ service cloud.firestore {
 
       allow delete: if isAdmin();
     }
-
-    // ---------------- pendingInvites ----------------
-    match /pendingInvites/{inviteId} {
-      // New signups must see the list to pick their name, so it holds names
-      // only. Phone numbers go in inviteContacts.
-      allow read: if signedIn();
-      allow create, update: if isAdmin() && !('phone' in request.resource.data);
-      // Admins, or a member claiming it in the same transaction that links it
-      // to their profile.
-      allow delete: if isAdmin()
-        || claimsInvite(inviteId);
-    }
-
-    match /inviteContacts/{inviteId} {
-      allow read, create, update: if isAdmin();
-      allow delete: if isAdmin() || claimsInvite(inviteId);
-    }
-
-    function claimsInvite(inviteId) {
-      return signedIn() && getAfter(userPath(request.auth.uid)).data.get('claimedInviteId', '') == inviteId;
-    }
   }
 }

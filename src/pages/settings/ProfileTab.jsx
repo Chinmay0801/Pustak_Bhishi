@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Moon, Sun } from 'lucide-react';
-import { updatePassword, EmailAuthProvider, linkWithCredential, deleteUser } from 'firebase/auth';
+import { updatePassword, EmailAuthProvider, GoogleAuthProvider, linkWithCredential, reauthenticateWithPopup, deleteUser } from 'firebase/auth';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { updateUserProfile, deleteUserDoc } from '../../services/userService';
@@ -123,21 +123,33 @@ export default function ProfileTab({ isMarathi }) {
     if (!window.confirm('This will permanently delete your Pustak Bhishi account and profile. This cannot be undone. Continue?')) return;
     setDeletingAccount(true);
     try {
-      const active = await getActiveTransactions(currentUser.uid);
+      const [active, past] = await Promise.all([
+        getActiveTransactions(currentUser.uid),
+        getPastTransactions(currentUser.uid),
+      ]);
       if (active.length > 0) {
-        showToast(`You still have ${active.length} ${active.length === 1 ? 'book' : 'books'} on loan. Please return them before deleting your account.`, 'error');
-        setDeletingAccount(false);
-        return;
+        throw new Error(`You still have ${active.length} ${active.length === 1 ? 'book' : 'books'} on loan. Please return them before deleting your account.`);
       }
+      const unpaid = past.reduce((sum, t) => sum + (t.fineDue || 0), 0);
+      if (unpaid > 0) {
+        throw new Error(`You have ₹${unpaid} in unpaid fines. Please pay the library admin before deleting your account.`);
+      }
+
+      // Firebase only deletes a login made in the last few minutes. Check that
+      // before removing the profile, or a failure leaves a login with no profile.
+      if (isGoogleUser) {
+        await reauthenticateWithPopup(currentUser, new GoogleAuthProvider());
+      } else if (Date.now() - Date.parse(currentUser.metadata.lastSignInTime) > 4 * 60 * 1000) {
+        throw new Error('For security, please sign out, sign in again, then delete your account within a few minutes.');
+      }
+
       await deleteUserDoc(currentUser.uid);
       await deleteUser(currentUser);
       navigate('/login');
     } catch (err) {
-      if (err.code === 'auth/requires-recent-login') {
-        showToast('For security, please log out, sign in again, then delete your account.', 'error');
-      } else {
-        showToast('Failed to delete the account: ' + err.message, 'error');
-      }
+      showToast(err.code === 'auth/requires-recent-login'
+        ? 'For security, please sign out, sign in again, then delete your account.'
+        : 'Could not delete the account: ' + err.message, 'error');
       setDeletingAccount(false);
     }
   }

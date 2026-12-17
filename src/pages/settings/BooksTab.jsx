@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Upload } from 'lucide-react';
 import { addBook, addBooksBulk, returnBook, bulkDeleteBooks } from '../../services/bookService';
-import { addPendingInvite } from '../../services/userService';
 import { parseBookRows } from '../../lib/excelImport';
-import { matchUserByName, normName } from '../../lib/members';
+import { matchUserByName } from '../../lib/members';
 import { useToast } from '../../context/ToastContext';
 import { Availability, Cover, DueStamp, Empty, Field, SectionTitle, Spinner } from '../../components/ui';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SMALL, CARD, INPUT, TABLE, TD, TH } from '../../components/styles';
@@ -16,7 +15,7 @@ function withContributorUid(book, users) {
 }
 
 export default function BooksTab({ admin }) {
-  const { books, txns, users, invites, loading, reload } = admin;
+  const { books, txns, users, loading, reload } = admin;
   const showToast = useToast();
 
   const [importMessage, setImportMessage] = useState('');
@@ -72,20 +71,15 @@ export default function BooksTab({ admin }) {
       const toAdd = parsed.map(b => withContributorUid({ ...b, status: 'available' }, users));
 
       setImportMessage(`Adding ${toAdd.length} books…`);
-      await addBooksBulk(toAdd, (done, total) => setImportProgress(Math.round((done / total) * 100)));
-
-      setImportMessage('Adding book owners to the member list…');
-      const known = new Set([...users.map(u => normName(u.displayName)), ...invites.map(i => normName(i.name))]);
-      let newInvitesCount = 0;
-      for (const book of toAdd) {
-        const key = normName(book.contributor);
-        if (!key || known.has(key)) continue;
-        known.add(key);
-        await addPendingInvite(book.contributor.trim());
-        newInvitesCount++;
+      try {
+        await addBooksBulk(toAdd, (done, total) => setImportProgress(Math.round((done / total) * 100)));
+      } catch (err) {
+        // Books saved before the failure stay; the reload lets a re-upload skip their numbers.
+        await reload();
+        throw new Error(`${err.message}. Upload the same file again to add the rest (books without a number would be added twice)`);
       }
 
-      setImportMessage(`Added ${toAdd.length} books and ${newInvitesCount} new member names.${skipped > 0 ? ` Skipped ${skipped} with a number already in use.` : ''}`);
+      setImportMessage(`Added ${toAdd.length} books.${skipped > 0 ? ` Skipped ${skipped} with a number already in use.` : ''}`);
       await reload();
     } catch (err) {
       setImportMessage('The import failed: ' + err.message);

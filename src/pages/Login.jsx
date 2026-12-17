@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { fetchSignInMethodsForEmail } from 'firebase/auth';
-import { auth } from '../firebase';
+import { useToast } from '../context/ToastContext';
 import { Wordmark } from '../components/Navbar';
 import { Field, Shelf } from '../components/ui';
 import { BTN_PRIMARY, BTN_SECONDARY, INPUT, LINK } from '../components/styles';
@@ -26,6 +25,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
 
   const { login, signup, loginWithGoogle } = useAuth();
+  const showToast = useToast();
   const navigate = useNavigate();
 
   async function handleGoogleLogin() {
@@ -50,24 +50,10 @@ export default function Login() {
         await login(email, password);
       } else {
         await signup(email, password);
+        showToast(`We sent a link to ${email}. Open it so your password keeps working if you later use Google.`);
       }
       navigate('/');
     } catch (err) {
-      // If credentials fail on login, check whether this email is actually a
-      // Google-only account (no password ever set) so we can point them
-      // straight at the fix instead of a generic "wrong password" message.
-      if (isLogin && ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].includes(err.code)) {
-        try {
-          const methods = await fetchSignInMethodsForEmail(auth, email);
-          if (methods.includes('google.com') && !methods.includes('password')) {
-            setError('This email is registered with Google and has no password yet. Use "Continue with Google" above. You can add a password afterwards from Settings.');
-            setLoading(false);
-            return;
-          }
-        } catch {
-          // Lookup failed (e.g. enumeration protection) — fall through to the generic message below.
-        }
-      }
       switch (err.code) {
         case 'auth/invalid-credential':
           setError('Wrong email or password. If you registered with Google, use "Continue with Google" above.');

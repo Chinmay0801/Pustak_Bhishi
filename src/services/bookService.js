@@ -2,6 +2,7 @@ import {
   collection,
   addDoc,
   getDocs,
+  getCountFromServer,
   doc,
   updateDoc,
   deleteDoc,
@@ -16,7 +17,7 @@ import {
 import { db } from "../firebase";
 import { getLoanPolicy, SETTINGS_DOC } from "./settingsService";
 import { computeDueDate, computeLoanStatus, fineAtReturn, normalizePolicy } from "../lib/loanPolicy";
-import { matchUserByName } from "../lib/members";
+import { isContributedBy, matchUserByName } from "../lib/members";
 
 const BOOKS_COLLECTION = "books";
 const TRANSACTIONS_COLLECTION = "transactions";
@@ -36,15 +37,37 @@ async function readPolicy(t) {
   return normalizePolicy((await t.get(doc(db, SETTINGS_DOC))).data());
 }
 
-// Add a new book
-export async function addBook(bookData) {
-  return addDoc(collection(db, BOOKS_COLLECTION), {
-    ...bookData,
-    createdAt: serverTimestamp(),
-  });
+// Every book is one billed read, so the full list is shared by all pages for a
+// few minutes instead of being fetched on each visit.
+// shortcut: other members' borrows show up after BOOKS_TTL_MS or a reload; borrowBook
+// re-checks availability inside its transaction, so a stale list can't double-lend.
+const BOOKS_TTL_MS = 5 * 60 * 1000;
+let booksCache = null;
+
+function dropBooksCache() {
+  booksCache = null;
 }
 
-// Add many books with batched writes (Excel import).
+// Runs a write to books, then drops the cache (after, so a fetch made during
+// the write can't keep the old list).
+async function writesBooks(promise) {
+  try {
+    return await promise;
+  } finally {
+    dropBooksCache();
+  }
+}
+
+// Add a new book
+export async function addBook(bookData) {
+  return writesBooks(addDoc(collection(db, BOOKS_COLLECTION), {
+    ...bookData,
+    createdAt: serverTimestamp(),
+  }));
+}
+
+// Add many books with batched writes (Excel import). If a batch fails, the
+// error says how many were already saved: those stay in the library.
 export async function addBooksBulk(books, onProgress) {
   let done = 0;
   for (let i = 0; i < books.length; i += BATCH_LIMIT) {
@@ -52,30 +75,53 @@ export async function addBooksBulk(books, onProgress) {
     books.slice(i, i + BATCH_LIMIT).forEach((book) => {
       batch.set(doc(collection(db, BOOKS_COLLECTION)), { ...book, createdAt: serverTimestamp() });
     });
-    await batch.commit();
+    try {
+      await writesBooks(batch.commit());
+    } catch (err) {
+      throw new Error(`Saved ${done} of ${books.length} books, then failed: ${err.message}`, { cause: err });
+    }
     done = Math.min(i + BATCH_LIMIT, books.length);
     onProgress?.(done, books.length);
   }
   return done;
 }
 
-// Get all books
-export async function getBooks() {
-  const q = query(collection(db, BOOKS_COLLECTION), orderBy("createdAt", "desc"));
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+// All books, newest first (cached for BOOKS_TTL_MS; don't mutate the result).
+export function getBooks() {
+  if (!booksCache || Date.now() - booksCache.at > BOOKS_TTL_MS) {
+    const q = query(collection(db, BOOKS_COLLECTION), orderBy("createdAt", "desc"));
+    const promise = getDocs(q)
+      .then((snapshot) => snapshot.docs.map((d) => ({ id: d.id, ...d.data() })))
+      .catch((err) => {
+        if (booksCache?.promise === promise) dropBooksCache();
+        throw err;
+      });
+    booksCache = { at: Date.now(), promise };
+  }
+  return booksCache.promise;
 }
 
-// Update a book
-export async function updateBook(bookId, updatedData) {
-  const bookRef = doc(db, BOOKS_COLLECTION, bookId);
-  return updateDoc(bookRef, updatedData);
+// Number of books: one billed read per 1000 books instead of one per book.
+export async function countBooks() {
+  return (await getCountFromServer(collection(db, BOOKS_COLLECTION))).data().count;
+}
+
+// Books given by this member: linked by uid, or not linked yet but carrying
+// their exact name.
+export async function getBooksContributedBy(user) {
+  const books = collection(db, BOOKS_COLLECTION);
+  const queries = [getDocs(query(books, where("contributorUid", "==", user.uid)))];
+  if (user.displayName) queries.push(getDocs(query(books, where("contributor", "==", user.displayName))));
+  const byId = new Map();
+  for (const snap of await Promise.all(queries)) {
+    snap.docs.forEach((d) => byId.set(d.id, { id: d.id, ...d.data() }));
+  }
+  return [...byId.values()].filter((b) => isContributedBy(b, user));
 }
 
 // Delete a book
 export async function deleteBook(bookId) {
-  const bookRef = doc(db, BOOKS_COLLECTION, bookId);
-  return deleteDoc(bookRef);
+  return writesBooks(deleteDoc(doc(db, BOOKS_COLLECTION, bookId)));
 }
 
 // Bulk delete books (handles arrays > 500 by chunking)
@@ -85,7 +131,7 @@ export async function bulkDeleteBooks(bookIds) {
     bookIds.slice(i, i + BATCH_LIMIT).forEach((id) => {
       batch.delete(doc(db, BOOKS_COLLECTION, id));
     });
-    await batch.commit();
+    await writesBooks(batch.commit());
   }
 }
 
@@ -103,7 +149,7 @@ export async function linkContributors(books, users) {
     updates.slice(i, i + BATCH_LIMIT).forEach(([id, uid]) => {
       batch.update(doc(db, BOOKS_COLLECTION, id), { contributorUid: uid });
     });
-    await batch.commit();
+    await writesBooks(batch.commit());
   }
   return updates.length;
 }
@@ -117,7 +163,7 @@ export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate
   const bookRef = doc(db, BOOKS_COLLECTION, bookId);
   const txnRef = doc(collection(db, TRANSACTIONS_COLLECTION));
 
-  await runTransaction(db, async (t) => {
+  await writesBooks(runTransaction(db, async (t) => {
     const policy = await readPolicy(t);
     const dueDateTs = Timestamp.fromDate(computeDueDate(bDate, policy));
     const snap = await t.get(bookRef);
@@ -144,7 +190,7 @@ export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate
       returnedAt: null,
       isReturned: false,
     });
-  });
+  }));
 
   return txnRef;
 }
@@ -157,7 +203,7 @@ export async function returnBook(bookId, transactionId, { markFinePaid = false }
   const bookRef = doc(db, BOOKS_COLLECTION, bookId);
   const txnRef = doc(db, TRANSACTIONS_COLLECTION, transactionId);
 
-  return runTransaction(db, async (t) => {
+  return writesBooks(runTransaction(db, async (t) => {
     const [policy, txnSnap, bookSnap] = await Promise.all([readPolicy(t), t.get(txnRef), t.get(bookRef)]);
     if (!txnSnap.exists()) throw new Error("Borrow record not found.");
     const txn = txnSnap.data();
@@ -183,7 +229,7 @@ export async function returnBook(bookId, transactionId, { markFinePaid = false }
       finePaid: fineAmount === 0 || markFinePaid,
     });
     return fineAmount;
-  });
+  }));
 }
 
 // Admin: record that an outstanding fine on a returned book was collected.

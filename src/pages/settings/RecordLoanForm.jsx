@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { borrowBook } from '../../services/bookService';
 import { useLoanPolicy } from '../../hooks/useLoanPolicy';
 import { computeDueDate, dayEnd, todayIST } from '../../lib/loanPolicy';
-import { matchUserByName } from '../../lib/members';
+import { matchUserByName, preferredName } from '../../lib/members';
 import { normPhone, toLatinDigits } from '../../lib/digits';
 import { useToast } from '../../context/ToastContext';
 import { Field } from '../../components/ui';
@@ -19,14 +19,17 @@ export default function RecordLoanForm({ books, users, ownerPhones, onRecorded }
   const [form, setForm] = useState({ ...EMPTY, borrowedOn: todayIST() });
   const [saving, setSaving] = useState(false);
 
-  // Members, then book owners who have not joined yet (with the phone on file).
+  // One entry per person: members, then book owners who have not joined yet.
+  // Spellings saved under one phone are one person, shown by the English name.
   const people = useMemo(() => {
     const list = users.filter(u => u.displayName).map(u => ({ name: u.displayName, phone: normPhone(u.phoneNumber) }));
     const known = new Set(list.map(p => p.phone).filter(Boolean));
+    const namesByPhone = new Map();
     for (const [name, phone] of ownerPhones) {
-      if (!known.has(phone)) list.push({ name, phone });
+      if (!known.has(phone)) namesByPhone.set(phone, [...(namesByPhone.get(phone) ?? []), name]);
     }
-    return list;
+    for (const [phone, names] of namesByPhone) list.push({ name: preferredName(names), phone });
+    return list.sort((a, b) => a.name.localeCompare(b.name));
   }, [users, ownerPhones]);
 
   const available = books.filter(b => b.status !== 'borrowed');

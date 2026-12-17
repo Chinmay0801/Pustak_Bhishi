@@ -19,3 +19,11 @@ export function matchUserByName(name, users) {
   const hits = users.filter((u) => normName(u.displayName) === n);
   return hits.length === 1 ? hits[0] : null;
 }
+
+// The name to show for one person known by several spellings: English
+// (Latin letters) over Marathi, then a capitalised one ("Mansi Dhotre" over
+// "manasi dhotre").
+export function preferredName(names) {
+  const score = (n) => (/[A-Za-z]/.test(n) ? 2 : 0) + (/^[A-Z]/.test(n) ? 1 : 0);
+  return [...names].sort((a, b) => score(b) - score(a))[0];
+}

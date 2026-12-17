@@ -3,7 +3,7 @@ import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { useAuth } from '../../context/AuthContext';
 import { updateUserRole, deleteUserDoc, setOwnerPhone } from '../../services/userService';
-import { isContributedBy } from '../../lib/members';
+import { isContributedBy, preferredName } from '../../lib/members';
 import { normPhone } from '../../lib/digits';
 import { useToast } from '../../context/ToastContext';
 import { SectionTitle, Spinner } from '../../components/ui';
@@ -77,7 +77,8 @@ function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin,
 // Marathi), with the phone that links their books to the member who signs up
 // with that number.
 function OwnerRow({ names, count, phone, member, onSave }) {
-  const name = names.join(' / ');
+  const first = preferredName(names);
+  const name = [first, ...names.filter(n => n !== first)].join(' / ');
   const [value, setValue] = useState(phone);
   const [saving, setSaving] = useState(false);
 

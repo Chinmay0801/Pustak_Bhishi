@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isContributedBy, matchUserByName, normName } from './members';
+import { isContributedBy, matchUserByName, normName, preferredName } from './members';
 
 const users = [
   { uid: 'u1', displayName: 'Yogita Deshpande' },
@@ -32,5 +32,13 @@ describe('isContributedBy', () => {
   it('falls back to name matching for unlinked books', () => {
     expect(isContributedBy({ contributor: 'yogita deshpande' }, users[0])).toBe(true);
     expect(isContributedBy({ contributor: '' }, users[0])).toBe(false);
+  });
+});
+
+describe('preferredName', () => {
+  it('picks the English, capitalised spelling', () => {
+    expect(preferredName(['नेहा गोगटे', 'Neha Gogate'])).toBe('Neha Gogate');
+    expect(preferredName(['manasi dhotre', 'Mansi Dhotre'])).toBe('Mansi Dhotre');
+    expect(preferredName(['सुवर्णा खाडीलकर'])).toBe('सुवर्णा खाडीलकर');
   });
 });

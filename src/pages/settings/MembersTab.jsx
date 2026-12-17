@@ -73,16 +73,18 @@ function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin,
   );
 }
 
-// One owner name from the books, with the phone that links their books to
-// the member who signs up with that number.
-function OwnerRow({ name, count, phone, member, onSave }) {
+// One book owner (all the spellings saved under one phone, e.g. English and
+// Marathi), with the phone that links their books to the member who signs up
+// with that number.
+function OwnerRow({ names, count, phone, member, onSave }) {
+  const name = names.join(' / ');
   const [value, setValue] = useState(phone);
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    await onSave(name, value, phone);
+    await onSave(names, value, phone);
     setSaving(false);
   }
 
@@ -116,28 +118,33 @@ export default function MembersTab({ admin }) {
   const { users, books, txns, ownerPhones, loading, reload } = admin;
   const showToast = useToast();
 
-  // Each owner name on the books, unlinked ones first.
+  // Each book owner, unlinked ones first. Names saved under the same phone
+  // are one person.
   const owners = useMemo(() => {
-    const byName = new Map();
+    const byKey = new Map();
     for (const b of books) {
       const name = b.contributor?.trim();
       if (!name) continue;
-      const o = byName.get(name) ?? { name, count: 0, member: null };
+      const phone = ownerPhones.get(name) ?? '';
+      const key = phone || `name:${name}`;
+      const o = byKey.get(key) ?? { key, names: [], phone, count: 0, member: null };
+      if (!o.names.includes(name)) o.names.push(name);
       o.count++;
       if (b.contributorUid) o.member ??= users.find(u => u.uid === b.contributorUid) ?? null;
-      byName.set(name, o);
+      byKey.set(key, o);
     }
-    return [...byName.values()].sort((a, b) => (!!a.member - !!b.member) || a.name.localeCompare(b.name));
-  }, [books, users]);
+    return [...byKey.values()].sort((a, b) => (!!a.member - !!b.member) || a.names[0].localeCompare(b.names[0]));
+  }, [books, users, ownerPhones]);
 
-  async function handleSaveOwnerPhone(name, value, oldPhone) {
+  async function handleSaveOwnerPhone(names, value, oldPhone) {
     const phone = normPhone(value);
     if (value.trim() && !phone) {
       showToast('Enter a 10-digit phone number, or leave it empty.', 'error');
       return;
     }
     try {
-      await setOwnerPhone(name, phone, oldPhone);
+      for (const name of names) await setOwnerPhone(name, phone, oldPhone);
+      const name = names.join(' / ');
       showToast(phone ? `Saved. ${name}'s books show for the member with this number.` : `Removed the phone of ${name}`);
       await reload();
     } catch (err) {
@@ -202,14 +209,14 @@ export default function MembersTab({ admin }) {
       <section className={CARD}>
         <SectionTitle>Book owners</SectionTitle>
         <p className="-mt-3 mb-4 text-[15px] text-soft">
-          Add each owner's phone number. When a member signs up with that number, these books show as theirs.
+          Add each owner's phone number. When a member signs up with that number, these books show as theirs. If one person is listed twice (say in English and in Marathi), give both the same number and they become one.
         </p>
         {loading ? (
           <Spinner />
         ) : (
           <ul>
             {owners.map(o => (
-              <OwnerRow key={o.name} {...o} phone={ownerPhones.get(o.name) ?? ''} onSave={handleSaveOwnerPhone} />
+              <OwnerRow key={o.key} {...o} onSave={handleSaveOwnerPhone} />
             ))}
           </ul>
         )}

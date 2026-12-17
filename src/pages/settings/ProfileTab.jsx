@@ -75,7 +75,7 @@ export default function ProfileTab({ isMarathi }) {
     }
     setSavingProfile(true);
     try {
-      await updateUserProfile(currentUser.uid, { displayName, phoneNumber, language });
+      await updateUserProfile(currentUser.uid, { displayName, phoneNumber: normPhone(phoneNumber), language });
       await refreshProfile();
       showToast('Profile saved');
     } catch (err) {

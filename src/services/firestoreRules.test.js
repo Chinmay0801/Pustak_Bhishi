@@ -189,6 +189,26 @@ describe.skipIf(!HOST)('firestore.rules', () => {
     expect((await read('books/s1')).contributorUid).toBe('sujata');
   });
 
+  it('admin records a paper loan for someone not yet joined; only they can claim it', async () => {
+    as('member');
+    await denied(books.borrowBook('b1', 'T', null, 'Neha', null, { borrowerPhone: '9123456789' }));
+    as('admin');
+    const due = new Date(Date.now() - 3 * 864e5);
+    await books.borrowBook('b1', 'T', null, 'Neha', '2026-01-01', { dueDate: due, borrowerPhone: '9123456789' });
+    expect(await read('books/b1')).toMatchObject({ status: 'borrowed', borrowedBy: null, borrowedByName: 'Neha' });
+
+    as('member');
+    await denied(books.claimLoans('member', 'Member', '9123456789'));
+
+    await seed('users/neha', { displayName: 'Neha', phoneNumber: '9123456789' });
+    as('neha');
+    expect(await books.claimLoans('neha', 'Neha', '9123456789')).toBe(1);
+    expect(await read('books/b1')).toMatchObject({ borrowedBy: 'neha' });
+    const [loan] = await books.getActiveTransactions('neha');
+    expect(loan).toMatchObject({ userName: 'Neha', isOverdue: true });
+    expect(await books.returnBook('b1', loan.id)).toBe(20);
+  });
+
   it('anyone signed in can create their own plain profile, but not as admin', async () => {
     as('newbie');
     await users.updateUserProfile('newbie', { displayName: 'New', phoneNumber: '4', isAdmin: true });

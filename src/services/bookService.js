@@ -178,7 +178,9 @@ export async function linkContributors(books, users, ownerPhones = new Map()) {
 
 // Borrow a book. Runs as a Firestore transaction so two members can't borrow
 // the same copy, and the book + transaction docs are written together.
-export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate = null) {
+// Admins recording a paper loan may pass dueDate, and userId null with the
+// borrower's phone: the loan becomes theirs when they sign up (claimLoans).
+export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate = null, { dueDate = null, borrowerPhone = null } = {}) {
   const bDate = borrowDate ? new Date(borrowDate) : new Date();
   const borrowedAtTs = borrowDate ? Timestamp.fromDate(bDate) : serverTimestamp();
 
@@ -187,7 +189,7 @@ export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate
 
   await writesBooks(runTransaction(db, async (t) => {
     const policy = await readPolicy(t);
-    const dueDateTs = Timestamp.fromDate(computeDueDate(bDate, policy));
+    const dueDateTs = Timestamp.fromDate(dueDate ? new Date(dueDate) : computeDueDate(bDate, policy));
     const snap = await t.get(bookRef);
     if (!snap.exists()) throw new Error("This book no longer exists.");
     if ((snap.data().status ?? "available") !== "available") {
@@ -211,10 +213,30 @@ export async function borrowBook(bookId, bookTitle, userId, userName, borrowDate
       dueDate: dueDateTs,
       returnedAt: null,
       isReturned: false,
+      ...(borrowerPhone && { borrowerPhone }),
     });
   }));
 
   return txnRef;
+}
+
+// A member takes over the open loans an admin recorded under their phone
+// before they signed up. Returns how many were claimed.
+export async function claimLoans(uid, userName, phone) {
+  const q = query(
+    collection(db, TRANSACTIONS_COLLECTION),
+    where("borrowerPhone", "==", phone),
+    where("userId", "==", null),
+    where("isReturned", "==", false)
+  );
+  const snap = await getDocs(q);
+  for (const d of snap.docs) {
+    const batch = writeBatch(db);
+    batch.update(d.ref, { userId: uid, userName });
+    batch.update(doc(db, BOOKS_COLLECTION, d.data().bookId), { borrowedBy: uid, borrowedByName: userName });
+    await writesBooks(batch.commit());
+  }
+  return snap.size;
 }
 
 // Return a book. The fine owed at this moment is recorded on the transaction.

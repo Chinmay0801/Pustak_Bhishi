@@ -49,6 +49,11 @@ service cloud.firestore {
       return /databases/$(database)/documents/transactions/$(id);
     }
 
+    // The caller's profile phone (saved as 10 digits).
+    function myPhone() {
+      return get(userPath(request.auth.uid)).data.get('phoneNumber', '');
+    }
+
     // ---------------- users ----------------
     match /users/{uid} {
       // Profiles hold emails and phone numbers: own profile only, admins all.
@@ -134,11 +139,23 @@ service cloud.firestore {
         && book.createdAt == request.time;
     }
 
+    // An admin recorded this loan before the borrower signed up; the same
+    // write must hand the loan record to them (see isClaimOfLoan).
+    function claimsBook() {
+      let txnId = resource.data.get('currentTransactionId', null);
+      return resource.data.get('status', 'available') == 'borrowed'
+        && resource.data.get('borrowedBy', null) == null
+        && request.resource.data.borrowedBy == request.auth.uid
+        && changedKeys().hasOnly(['borrowedBy', 'borrowedByName'])
+        && txnId != null
+        && getAfter(txnPath(txnId)).data.userId == request.auth.uid;
+    }
+
     match /books/{bookId} {
       allow read: if signedIn();
       allow create: if isAdmin() || isOwnBookByMember();
       allow delete: if isAdmin();
-      allow update: if isAdmin() || (signedIn() && (isBorrowByMember(bookId) || isReturnByBorrower()));
+      allow update: if isAdmin() || (signedIn() && (isBorrowByMember(bookId) || isReturnByBorrower() || claimsBook()));
     }
 
     // ---------------- transactions ----------------
@@ -166,15 +183,26 @@ service cloud.firestore {
         && book.dueDate == request.resource.data.dueDate;
     }
 
-    match /transactions/{txnId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+    // A loan an admin recorded under the caller's phone, not yet anyone's.
+    function isUnclaimedLoanOfMine() {
+      return resource.data.get('userId', null) == null
+        && resource.data.get('borrowerPhone', null) == myPhone();
+    }
 
-      allow create: if signedIn()
+    match /transactions/{txnId} {
+      allow read: if isAdmin() || (signedIn() && (resource.data.userId == request.auth.uid || isUnclaimedLoanOfMine()));
+
+      // Admins record paper loans for anyone, with any dates.
+      allow create: if isAdmin() || signedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.isReturned == false
         && isCurrentLoanOfBook(txnId);
 
       allow update: if isAdmin()
+        || (signedIn()
+            && isUnclaimedLoanOfMine()
+            && request.resource.data.userId == request.auth.uid
+            && changedKeys().hasOnly(['userId', 'userName']))
         || (signedIn()
             && resource.data.userId == request.auth.uid
             && resource.data.isReturned == false

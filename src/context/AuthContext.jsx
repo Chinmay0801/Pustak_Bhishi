@@ -8,9 +8,28 @@ import {
   signInWithPopup,
   sendEmailVerification
 } from "firebase/auth";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, setDoc, getDoc, updateDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { ensureBootstrapMarker } from "../services/userService";
+import { claimLoans } from "../services/bookService";
+import { normPhone } from "../lib/digits";
+
+// Take over loans an admin recorded under this phone before the member joined.
+// Older profiles kept the phone as typed; the rules compare 10 digits.
+async function claimRecordedLoans(uid, profile) {
+  const phone = normPhone(profile.phoneNumber);
+  if (!phone || !profile.displayName) return profile;
+  try {
+    if (phone !== profile.phoneNumber) {
+      await updateDoc(doc(db, "users", uid), { phoneNumber: phone });
+      profile = { ...profile, phoneNumber: phone };
+    }
+    await claimLoans(uid, profile.displayName, phone);
+  } catch (err) {
+    console.error("Failed to claim recorded loans:", err);
+  }
+  return profile;
+}
 
 const AuthContext = createContext();
 
@@ -61,7 +80,7 @@ export function AuthProvider({ children }) {
         const docRef = doc(db, "users", auth.currentUser.uid);
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
-          const profile = docSnap.data();
+          const profile = await claimRecordedLoans(auth.currentUser.uid, docSnap.data());
           setUserProfile(profile);
           if (profile.isAdmin) {
             ensureBootstrapMarker(auth.currentUser.uid).catch((err) =>

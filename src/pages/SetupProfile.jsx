@@ -62,7 +62,7 @@ export default function SetupProfile() {
     }
     setLoading(true);
     setError('');
-    const profile = { displayName: name.trim(), phoneNumber: phone.trim(), language: 'english' };
+    const profile = { displayName: name.trim(), phoneNumber: normPhone(phone), language: 'english' };
     try {
       if (canBootstrap) {
         // First user becomes admin. Rules allow this only once, in the same

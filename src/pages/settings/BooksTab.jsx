@@ -6,6 +6,7 @@ import { parseBookRows } from '../../lib/excelImport';
 import { matchUserByName } from '../../lib/members';
 import { useToast } from '../../context/ToastContext';
 import AddBookForm from '../../components/AddBookForm';
+import RecordLoanForm from './RecordLoanForm';
 import { toLatinDigits } from '../../lib/digits';
 import { Availability, Cover, DueStamp, Empty, Field, SectionTitle, Spinner } from '../../components/ui';
 import { BTN_DANGER, BTN_PRIMARY, BTN_SMALL, CARD, INPUT, TABLE, TD, TH } from '../../components/styles';
@@ -141,6 +142,14 @@ export default function BooksTab({ admin }) {
       </div>
 
       <section className={CARD}>
+        <SectionTitle>Record a loan</SectionTitle>
+        <p className="-mt-3 mb-4 text-[15px] text-soft">
+          Enter who has which book from the paper register. Someone who hasn't signed up yet sees the loan in their account once they join with this phone.
+        </p>
+        <RecordLoanForm books={books} users={users} ownerPhones={ownerPhones} onRecorded={reload} />
+      </section>
+
+      <section className={CARD}>
         <SectionTitle>Books on loan</SectionTitle>
         {loading ? (
           <Spinner />
@@ -154,7 +163,7 @@ export default function BooksTab({ admin }) {
                 <div className="flex-1 min-w-40">
                   <p className="font-title text-base text-ink line-clamp-1">{txn.bookTitle}</p>
                   <p className="text-sm text-soft truncate">
-                    {txn.userName || txn.userId}{txn.fineDue > 0 && <span className="text-danger tabular-nums"> · ₹{txn.fineDue} fine</span>}
+                    {txn.userName || txn.userId}{!txn.userId && ' (not joined yet)'}{txn.fineDue > 0 && <span className="text-danger tabular-nums"> · ₹{txn.fineDue} fine</span>}
                   </p>
                 </div>
                 <DueStamp date={txn.dueDate} late={txn.isOverdue} />

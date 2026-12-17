@@ -67,7 +67,7 @@ const ADMIN_LINKS = [
   { to: '/books', icon: Library, label: 'Catalog' },
   { to: '/settings?tab=members', icon: UsersRound, label: 'All members' },
   { to: '/settings', icon: Settings, label: 'Settings' },
-  { to: '/settings?tab=config', icon: FileSpreadsheet, label: 'Export' },
+  { to: '/settings?tab=config', icon: FileSpreadsheet, label: 'Backup' },
 ];
 
 function AdminDashboard() {

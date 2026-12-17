@@ -47,4 +47,3 @@ Pure logic lives in `src/lib/` (`loanPolicy.js`, `excelImport.js`, `members.js`,
 
 - Switching from Google sign-in to email/password for the same account throws `auth/invalid-credential` (accounts made before signup sent a verification email; they can add a password again in Settings).
 - Catalog search can show duplicate-looking entries for books with the same name.
-- Member list/profile should surface per-member borrow history and total donated books, not just contact info — not yet implemented.

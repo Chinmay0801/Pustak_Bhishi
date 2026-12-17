@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { setOwnerPhones } from '../../services/userService';
 import { addBooksBulk, returnBook, bulkDeleteBooks } from '../../services/bookService';
@@ -26,6 +26,9 @@ export default function BooksTab({ admin }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [editing, setEditing] = useState(null);
+  // Stable, so it scrolls once per book opened (the section is keyed by book).
+  const scrollIntoView = useCallback((el) => el?.scrollIntoView({ behavior: 'smooth', block: 'center' }), []);
 
   async function handleFileUpload(e) {
     const file = e.target.files[0];
@@ -121,7 +124,7 @@ export default function BooksTab({ admin }) {
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <section className={CARD}>
           <SectionTitle>Add a book</SectionTitle>
-          <AddBookForm books={books} users={users} disabled={loading} onAdded={reload} />
+          <AddBookForm books={books} users={users} ownerPhones={ownerPhones} disabled={loading} onAdded={reload} />
         </section>
 
         <section className={CARD}>
@@ -174,8 +177,22 @@ export default function BooksTab({ admin }) {
         )}
       </section>
 
+      {editing && (
+        <section key={editing.id} ref={scrollIntoView} className={CARD}>
+          <SectionTitle>Edit book {editing.bookNumber}</SectionTitle>
+          <AddBookForm
+            books={books}
+            users={users}
+            ownerPhones={ownerPhones}
+            editing={editing}
+            onAdded={() => { setEditing(null); reload(); }}
+            onCancel={() => setEditing(null)}
+          />
+        </section>
+      )}
+
       <section className={CARD}>
-        <SectionTitle>Delete books</SectionTitle>
+        <SectionTitle>All books</SectionTitle>
         <div className="flex flex-col sm:flex-row gap-3 mb-4">
           <input
             type="search"
@@ -210,7 +227,9 @@ export default function BooksTab({ admin }) {
                   </th>
                   <th className={`${TH} w-16 sm:w-24`}>No.</th>
                   <th className={TH}>Title</th>
+                  <th className={`${TH} hidden md:table-cell w-48`}>Owner</th>
                   <th className={`${TH} w-32`}>Status</th>
+                  <th className={`${TH} w-20`}><span className="sr-only">Edit</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -231,7 +250,17 @@ export default function BooksTab({ admin }) {
                     </td>
                     <td className={`${TD} text-muted`}>{book.bookNumber || '—'}</td>
                     <td className={`${TD} font-title text-base text-ink truncate`}>{book.title}</td>
+                    <td className={`${TD} hidden md:table-cell text-soft truncate`}>{book.contributor || '—'}</td>
                     <td className={TD}><Availability status={book.status} /></td>
+                    <td className={TD} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => setEditing(book)}
+                        aria-label={`Edit ${book.title}`}
+                        className={BTN_SMALL}
+                      >
+                        Edit
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,17 +1,14 @@
 import { useState, useEffect } from 'react';
 import { Download } from 'lucide-react';
 import { getGlobalSettings, updateGlobalSettings } from '../../services/settingsService';
-import { DEFAULT_LOAN_POLICY, normalizePolicy } from '../../lib/loanPolicy';
+import { DEFAULT_LOAN_POLICY, normalizePolicy, todayIST } from '../../lib/loanPolicy';
+import { bookRows, loanRows } from '../../lib/excelExport';
 import { useToast } from '../../context/ToastContext';
 import { Field, SectionTitle } from '../../components/ui';
 import { BTN_PRIMARY, BTN_SECONDARY, CARD, INPUT } from '../../components/styles';
 
-function fmtDateTime(value) {
-  return value ? (value.toDate ? value.toDate() : new Date(value)).toLocaleString() : '';
-}
-
 export default function ConfigTab({ admin }) {
-  const { txns, loading } = admin;
+  const { books, txns, ownerPhones, loading } = admin;
   const showToast = useToast();
   const [settings, setSettings] = useState({ libraryName: '', contactNumber: '', ...DEFAULT_LOAN_POLICY });
   const [saving, setSaving] = useState(false);
@@ -38,22 +35,11 @@ export default function ConfigTab({ admin }) {
   async function handleExportExcel() {
     try {
       const xlsx = await import('xlsx');
-      const exportData = txns.map(t => ({
-        'Book Title': t.bookTitle,
-        'Member': t.userName,
-        'Member ID': t.userId,
-        'Borrowed Date': fmtDateTime(t.borrowedAt) || 'N/A',
-        'Due Date': fmtDateTime(t.dueDate) || 'N/A',
-        'Returned Date': fmtDateTime(t.returnedAt) || 'Not Returned',
-        'Status': t.isReturned ? 'Returned' : (t.isOverdue ? 'Overdue' : 'Active'),
-        'Fine Recorded (₹)': t.fineAmount ?? '',
-        'Fine Outstanding (₹)': t.fineDue || 0,
-      }));
-
-      const worksheet = xlsx.utils.json_to_sheet(exportData);
       const workbook = xlsx.utils.book_new();
-      xlsx.utils.book_append_sheet(workbook, worksheet, "Borrow History");
-      xlsx.writeFile(workbook, "Library_Transactions_Export.xlsx");
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(bookRows(books, ownerPhones)), 'Books');
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(loanRows(txns.filter(t => !t.isReturned))), 'On loan');
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(loanRows(txns)), 'Borrow history');
+      xlsx.writeFile(workbook, `Pustak_Bhishi_backup_${todayIST()}.xlsx`);
     } catch (err) {
       showToast('Failed to export: ' + err.message, 'error');
     }
@@ -85,11 +71,13 @@ export default function ConfigTab({ admin }) {
       </section>
 
       <section className={CARD}>
-        <SectionTitle>Export</SectionTitle>
-        <p className="mb-4 text-[15px] text-soft">Every loan, return and fine in one Excel file</p>
+        <SectionTitle>Backup to Excel</SectionTitle>
+        <p className="mb-4 text-[15px] text-soft">
+          One Excel file with every book and its owner, who has what right now, and every loan, return and fine. The Books sheet can be imported again in Books → Import from Excel.
+        </p>
         <button onClick={handleExportExcel} disabled={loading} className={BTN_SECONDARY}>
           <Download size={18} strokeWidth={1.5} />
-          Export transactions
+          Download backup
         </button>
       </section>
     </div>

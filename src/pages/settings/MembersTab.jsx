@@ -7,13 +7,14 @@ import { isContributedBy, preferredName } from '../../lib/members';
 import { normPhone } from '../../lib/digits';
 import { useToast } from '../../context/ToastContext';
 import { SectionTitle, Spinner } from '../../components/ui';
-import { BTN_SMALL, CARD, INPUT } from '../../components/styles';
+import { BTN_SMALL, CARD, INPUT, fmtDate } from '../../components/styles';
 
 function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin, onDelete }) {
   const donated = books.filter(b => isContributedBy(b, user));
   const donatedOut = donated.filter(b => b.status === 'borrowed');
   const myTxns = txns.filter(t => t.userId === user.uid);
   const active = myTxns.filter(t => !t.isReturned);
+  const past = myTxns.filter(t => t.isReturned);
   const finesDue = myTxns.reduce((s, t) => s + (t.fineDue || 0), 0);
   const timesLent = txns.filter(t => donated.some(b => b.id === t.bookId)).length;
 
@@ -58,6 +59,33 @@ function MemberCard({ user, books, txns, isSelf, onResetPassword, onToggleAdmin,
             <p key={b.id}><span className="font-title text-ink">{b.title}</span>, with {b.borrowedByName || 'a member'}</p>
           ))}
         </div>
+      )}
+
+      {past.length > 0 && (
+        <details className="mb-4 text-sm text-soft">
+          <summary className="cursor-pointer text-muted">Borrowed before ({past.length})</summary>
+          <ul className="mt-2 space-y-1">
+            {past.map(t => (
+              <li key={t.id}>
+                <span className="font-title text-ink">{t.bookTitle}</span>, {fmtDate(t.borrowedAt)} to {fmtDate(t.returnedAt)}
+                {t.fineAmount > 0 && <span className={t.finePaid ? '' : 'text-danger'}>, ₹{t.fineAmount} fine{t.finePaid ? ' paid' : ' due'}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {donated.length > 0 && (
+        <details className="mb-4 text-sm text-soft">
+          <summary className="cursor-pointer text-muted">Books given ({donated.length})</summary>
+          <ul className="mt-2 space-y-1">
+            {donated.map(b => (
+              <li key={b.id}>
+                <span className="tabular-nums text-muted">{b.bookNumber}</span> <span className="font-title text-ink">{b.title}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       <div className="flex flex-wrap gap-2 mt-auto">

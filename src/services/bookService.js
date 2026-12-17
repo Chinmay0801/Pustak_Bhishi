@@ -68,6 +68,16 @@ export async function addBook(bookData) {
   }));
 }
 
+// Admin: change a book's details. An open loan keeps the new title too.
+export async function updateBook(book, changes) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, BOOKS_COLLECTION, book.id), changes);
+  if (book.currentTransactionId && changes.title && changes.title !== book.title) {
+    batch.update(doc(db, TRANSACTIONS_COLLECTION, book.currentTransactionId), { bookTitle: changes.title });
+  }
+  return writesBooks(batch.commit());
+}
+
 // Add many books with batched writes (Excel import). If a batch fails, the
 // error says how many were already saved: those stay in the library.
 export async function addBooksBulk(books, onProgress) {

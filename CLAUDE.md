@@ -43,7 +43,7 @@ Pure logic lives in `src/lib/` (`loanPolicy.js`, `excelImport.js`, `members.js`,
 
 **Styling**: Tailwind CSS v4 (via `@tailwindcss/postcss`), light and dark. Colors are CSS variables in `src/index.css` mapped to short classes (`bg-surface`, `text-soft`, `border-line`, `text-danger`); use those, not raw Tailwind colors. Shared class strings and date/loan text are in `src/components/styles.js`, shared pieces (book `Cover`, `DueStamp`, `Stats`, `Tabs`) in `src/components/ui.jsx`. Messages go through `useToast()`, icons come from `lucide-react`, fonts are Mukta and Tiro Devanagari Marathi (`font-title`, book titles only).
 
-## Known open issues (`Data/Issues.txt`)
+## Known open issues
 
 - Switching from Google sign-in to email/password for the same account throws `auth/invalid-credential` (accounts made before signup sent a verification email; they can set one with "Forgot password?" on the sign-in page, which also works for Google-only accounts).
 - Catalog search can show duplicate-looking entries for books with the same name.

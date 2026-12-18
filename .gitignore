@@ -32,3 +32,11 @@ dist-ssr
 # Member data (names) stays local
 Data/*.xlsx
 Data/*.csv
+screenshots/
+
+# Personal notes, video material and tool config stay local
+Data/
+docs/
+study_guide.md
+AGENTS.md
+.claude/

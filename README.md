@@ -52,7 +52,7 @@ A complete web application built to manage a Marathi library of 800+ books. Buil
 ## 📁 Project Structure & Utility Scripts
 
 - `src/`: Contains all React components, pages, context, and Firebase service integrations.
-- `Data/`: Contains legacy data like `Book_Data_final.xlsx` used for bulk imports.
+- Book data is imported from an Excel sheet (Settings → Books); the source workbooks are kept out of the repo because they hold member names.
 
 ## 👩‍💻 How to Run Locally
 

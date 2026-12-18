@@ -33,6 +33,10 @@ describe('isContributedBy', () => {
     expect(isContributedBy({ contributor: 'yogita deshpande' }, users[0])).toBe(true);
     expect(isContributedBy({ contributor: '' }, users[0])).toBe(false);
   });
+  it('matches owner names saved under the member phone', () => {
+    expect(isContributedBy({ contributor: 'योगिता देशपांडे' }, users[0], ['योगिता देशपांडे'])).toBe(true);
+    expect(isContributedBy({ contributor: 'योगिता देशपांडे' }, users[0])).toBe(false);
+  });
 });
 
 describe('preferredName', () => {

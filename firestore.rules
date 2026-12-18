@@ -103,6 +103,7 @@ service cloud.firestore {
       return resource.data.get('status', 'available') == 'available'
         && book.status == 'borrowed'
         && book.borrowedBy == request.auth.uid
+        && resource.data.get('contributorUid', null) != request.auth.uid
         && changedKeys().hasOnly(loanFields())
         && txn.bookId == bookId
         && txn.userId == request.auth.uid

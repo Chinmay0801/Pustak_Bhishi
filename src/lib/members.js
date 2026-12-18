@@ -6,10 +6,12 @@ export function normName(name) {
   return (name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-export function isContributedBy(book, user) {
+// ownerNames: other spellings the admin saved under this member's phone.
+export function isContributedBy(book, user, ownerNames = []) {
   if (!user) return false;
   if (book.contributorUid) return book.contributorUid === user.uid;
-  return !!book.contributor && normName(book.contributor) === normName(user.displayName);
+  const owner = normName(book.contributor);
+  return !!owner && [user.displayName, ...ownerNames].some((n) => normName(n) === owner);
 }
 
 // Unique user whose displayName matches `name`; null if none or ambiguous.

@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, Trash2 } from 'lucide-react';
 import { getBooks, deleteBook, borrowBook } from '../services/bookService';
+import { getOwnerNames } from '../services/userService';
+import { isContributedBy } from '../lib/members';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLoanPolicy } from '../hooks/useLoanPolicy';
 import { computeDueDate, computeLoanStatus, todayIST } from '../lib/loanPolicy';
-import { toLatinDigits } from '../lib/digits';
+import { normPhone, toLatinDigits } from '../lib/digits';
 import { Availability, Cover, DueStamp, Empty, Field, PageHeader, Spinner } from '../components/ui';
 import { BTN_ICON, BTN_PRIMARY, BTN_SECONDARY, BTN_SMALL, INPUT, LINK, PAGE, loanText } from '../components/styles';
 
@@ -53,7 +55,7 @@ function BorrowModal({ book, policy, onConfirm, onCancel, loading }) {
   );
 }
 
-function BookCard({ book, policy, isMine, isAdmin, onBorrow, onDelete }) {
+function BookCard({ book, policy, isMine, isOwn, isAdmin, onBorrow, onDelete }) {
   const isAvailable = book.status === 'available';
   const loan = !isAvailable && book.borrowedAt ? computeLoanStatus(book, policy) : null;
 
@@ -84,7 +86,9 @@ function BookCard({ book, policy, isMine, isAdmin, onBorrow, onDelete }) {
           {isAvailable ? (
             <>
               <Availability status={book.status} />
-              <button onClick={() => onBorrow(book)} className={`mt-2 w-full ${BTN_SMALL}`}>Borrow</button>
+              {isOwn
+                ? <p className="mt-2 text-sm text-soft">Your book</p>
+                : <button onClick={() => onBorrow(book)} className={`mt-2 w-full ${BTN_SMALL}`}>Borrow</button>}
             </>
           ) : (
             <>
@@ -125,6 +129,14 @@ export default function Catalog() {
   }
 
   useEffect(() => { fetchBooks(); }, []);
+
+  // Members can't borrow their own books; owner names saved under their phone count too.
+  const [ownerNames, setOwnerNames] = useState([]);
+  const phone = normPhone(userProfile?.phoneNumber);
+  useEffect(() => {
+    if (phone) getOwnerNames(phone).then(setOwnerNames).catch(() => {});
+  }, [phone]);
+  const me = currentUser && { uid: currentUser.uid, displayName: userProfile?.displayName };
 
   const donors = useMemo(() => {
     const names = books.map(b => b.contributor?.trim()).filter(Boolean);
@@ -232,6 +244,7 @@ export default function Catalog() {
               book={book}
               policy={policy}
               isMine={book.borrowedBy === currentUser?.uid}
+              isOwn={isContributedBy(book, me, ownerNames)}
               isAdmin={userProfile?.isAdmin}
               onBorrow={setBorrowTarget}
               onDelete={handleDelete}

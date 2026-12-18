@@ -56,6 +56,11 @@ describe.skipIf(!HOST)('firestore.rules', () => {
     expect(await read(`transactions/${id}`)).toMatchObject({ isReturned: true, finePaid: true });
   });
 
+  it('a member cannot borrow a book they own', async () => {
+    await seed('books/b1', { title: 'T', status: 'available', contributorUid: 'member' });
+    await denied(books.borrowBook('b1', 'T', 'member', 'Member'));
+  });
+
   it('admin borrows, and returns for a member with the fine collected', async () => {
     as('admin');
     const { id } = await books.borrowBook('b1', 'T', 'admin', 'Admin');

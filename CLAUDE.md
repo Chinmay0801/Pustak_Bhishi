@@ -45,5 +45,5 @@ Pure logic lives in `src/lib/` (`loanPolicy.js`, `excelImport.js`, `members.js`,
 
 ## Known open issues (`Data/Issues.txt`)
 
-- Switching from Google sign-in to email/password for the same account throws `auth/invalid-credential` (accounts made before signup sent a verification email; they can add a password again in Settings).
+- Switching from Google sign-in to email/password for the same account throws `auth/invalid-credential` (accounts made before signup sent a verification email; they can set one with "Forgot password?" on the sign-in page, which also works for Google-only accounts).
 - Catalog search can show duplicate-looking entries for books with the same name.

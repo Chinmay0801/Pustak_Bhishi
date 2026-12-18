@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
@@ -40,6 +42,24 @@ export default function Login() {
     setLoading(false);
   }
 
+  // Also gives a password to an account made with Google, so it can sign in
+  // either way.
+  async function handleResetPassword() {
+    setError('');
+    if (!email.trim()) {
+      setError('Enter your email above first, then tap "Forgot password?" again.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      showToast(`If ${email.trim()} has an account, we sent it a link to set a password. Check spam too.`);
+    } catch (err) {
+      setError(err.code === 'auth/invalid-email' ? 'That email address is not valid.' : `Could not send the email (${err.code || err.message}).`);
+    }
+    setLoading(false);
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -56,7 +76,7 @@ export default function Login() {
     } catch (err) {
       switch (err.code) {
         case 'auth/invalid-credential':
-          setError('Wrong email or password. If you registered with Google, use "Continue with Google" above.');
+          setError('Wrong email or password. If you joined with Google, use "Continue with Google", or tap "Forgot password?" to set a password for this email.');
           break;
         case 'auth/user-not-found':
           setError('No account found. Please register first.');
@@ -65,13 +85,22 @@ export default function Login() {
           setError('Incorrect password. Try again.');
           break;
         case 'auth/email-already-in-use':
-          setError('Email already registered. Please sign in instead.');
+          setError('This email already has an account (maybe made with Google). Sign in, or tap "Forgot password?" on the sign-in page to set a password.');
           break;
         case 'auth/weak-password':
           setError('Password should be at least 6 characters.');
           break;
+        case 'auth/invalid-email':
+          setError('That email address is not valid.');
+          break;
+        case 'auth/operation-not-allowed':
+          setError('Email sign-up is turned off for this library. Ask the admin to enable Email/Password in Firebase.');
+          break;
+        case 'auth/too-many-requests':
+          setError('Too many tries. Wait a few minutes, or tap "Forgot password?".');
+          break;
         default:
-          setError('Something went wrong. Please try again.');
+          setError(`Something went wrong (${err.code || err.message}). Please try again.`);
       }
     }
 
@@ -109,8 +138,13 @@ export default function Login() {
               <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={INPUT} />
             </Field>
             <Field label="Password">
-              <input type="password" required autoComplete={isLogin ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
+              <input type="password" required minLength={6} autoComplete={isLogin ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
             </Field>
+            {isLogin && (
+              <button type="button" onClick={handleResetPassword} disabled={loading} className={`${LINK} text-[15px]`}>
+                Forgot password?
+              </button>
+            )}
             <button type="submit" disabled={loading} className={`w-full ${BTN_PRIMARY}`}>
               {loading ? 'Please wait…' : isLogin ? 'Sign in' : 'Create account'}
             </button>

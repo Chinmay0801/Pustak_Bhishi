@@ -8,6 +8,9 @@ import { Wordmark } from '../components/Navbar';
 import { Field, Shelf } from '../components/ui';
 import { BTN_PRIMARY, BTN_SECONDARY, INPUT, LINK } from '../components/styles';
 
+// Google blocks sign-in inside the browsers built into WhatsApp, Instagram and Facebook.
+const IN_APP_BROWSER = /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\//i.test(navigator.userAgent);
+
 function GoogleIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 48 48" className="w-[18px] h-[18px]">
@@ -125,6 +128,12 @@ export default function Login() {
           <h1 className="mb-6 text-[28px] leading-9 font-medium text-ink">{isLogin ? 'Sign in' : 'Create an account'}</h1>
 
           {error && <p role="alert" className="mb-6 text-[15px] text-danger">{error}</p>}
+
+          {IN_APP_BROWSER && (
+            <p className="mb-4 text-[15px] text-soft">
+              For Google sign-in, open this page in Chrome or Safari: tap ⋮ or ⋯ and choose "Open in browser". Email sign-in works here.
+            </p>
+          )}
 
           <button onClick={handleGoogleLogin} disabled={loading} className={`w-full ${BTN_SECONDARY}`}>
             <GoogleIcon />
